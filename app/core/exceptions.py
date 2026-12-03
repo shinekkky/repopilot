@@ -1,0 +1,189 @@
+"""RepoPilot error hierarchy with stable API error metadata."""
+
+from __future__ import annotations
+
+from typing import Any
+
+from app.core.constants import ErrorCategory
+
+
+class RepoPilotError(Exception):
+    """Base class for expected application errors.
+
+    Subclasses define stable codes, HTTP status codes, and default retryability.
+    Unexpected exceptions must not be converted into this type silently.
+    """
+
+    code = "internal_error"
+    category = ErrorCategory.INTERNAL
+    http_status = 500
+    retryable = False
+
+    def __init__(
+        self,
+        message: str,
+        *,
+        code: str | None = None,
+        details: dict[str, Any] | None = None,
+        retryable: bool | None = None,
+    ) -> None:
+        super().__init__(message)
+        self.message = message
+        self.code = code or self.code
+        self.details = details or {}
+        self.retryable = self.retryable if retryable is None else retryable
+
+    def to_dict(self, *, request_id: str | None = None) -> dict[str, Any]:
+        """Convert the error into a serializable response payload."""
+
+        from app.core.logging import redact_sensitive_data
+
+        payload: dict[str, Any] = {
+            "code": self.code,
+            "message": self.message,
+            "category": self.category.value,
+            "retryable": self.retryable,
+            "details": redact_sensitive_data(self.details),
+        }
+        if request_id:
+            payload["request_id"] = request_id
+        return payload
+
+    def __str__(self) -> str:
+        return f"[{self.code}] {self.message}"
+
+
+class ConfigurationError(RepoPilotError):
+    """Invalid or unusable process configuration."""
+
+    code = "configuration_error"
+    category = ErrorCategory.CONFIGURATION
+
+
+class InvalidInputError(RepoPilotError):
+    """A request or tool argument failed semantic validation."""
+
+    code = "invalid_input"
+    category = ErrorCategory.VALIDATION
+    http_status = 400
+
+
+class NotFoundError(RepoPilotError):
+    """A requested resource does not exist."""
+
+    code = "not_found"
+    category = ErrorCategory.NOT_FOUND
+    http_status = 404
+
+
+class PermissionDeniedError(RepoPilotError):
+    """The caller or agent lacks permission for an operation."""
+
+    code = "permission_denied"
+    category = ErrorCategory.PERMISSION
+    http_status = 403
+
+
+class AuthenticationError(RepoPilotError):
+    """Authentication is missing or invalid."""
+
+    code = "authentication_error"
+    category = ErrorCategory.AUTHENTICATION
+    http_status = 401
+
+
+class ConflictError(RepoPilotError):
+    """The operation conflicts with current resource state."""
+
+    code = "conflict"
+    category = ErrorCategory.CONFLICT
+    http_status = 409
+
+
+class DependencyUnavailableError(RepoPilotError):
+    """A required external dependency is unavailable."""
+
+    code = "dependency_unavailable"
+    category = ErrorCategory.DEPENDENCY
+    http_status = 503
+    retryable = True
+
+
+class RepositoryAccessError(RepoPilotError):
+    """A repository path is missing, unsafe, or inaccessible."""
+
+    code = "repository_access_error"
+    category = ErrorCategory.REPOSITORY
+    http_status = 400
+
+
+class RepositoryIndexError(RepoPilotError):
+    """Repository indexing failed."""
+
+    code = "repository_index_error"
+    category = ErrorCategory.REPOSITORY
+
+
+class ToolError(RepoPilotError):
+    """A tool failed during execution."""
+
+    code = "tool_error"
+    category = ErrorCategory.TOOL
+
+
+class ToolNotFoundError(RepoPilotError):
+    """A requested tool is not registered."""
+
+    code = "tool_not_found"
+    category = ErrorCategory.TOOL
+    http_status = 404
+
+
+class ToolTimeoutError(ToolError):
+    """A tool exceeded its execution deadline."""
+
+    code = "tool_timeout"
+    http_status = 504
+    retryable = True
+
+
+class PatchConflictError(RepoPilotError):
+    """A patch no longer applies to the current file state."""
+
+    code = "patch_conflict"
+    category = ErrorCategory.CONFLICT
+    http_status = 409
+    retryable = True
+
+
+class LLMServiceError(RepoPilotError):
+    """An LLM request failed."""
+
+    code = "llm_service_error"
+    category = ErrorCategory.LLM
+    http_status = 502
+    retryable = True
+
+
+class SandboxViolationError(RepoPilotError):
+    """An operation was rejected by sandbox policy."""
+
+    code = "sandbox_violation"
+    category = ErrorCategory.SANDBOX
+    http_status = 403
+
+
+class EvaluationError(RepoPilotError):
+    """Benchmark or evaluation execution failed."""
+
+    code = "evaluation_error"
+    category = ErrorCategory.EVALUATION
+
+
+class ServiceUnavailableError(RepoPilotError):
+    """The service cannot currently satisfy a request."""
+
+    code = "service_unavailable"
+    category = ErrorCategory.DEPENDENCY
+    http_status = 503
+    retryable = True
