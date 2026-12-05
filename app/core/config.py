@@ -77,6 +77,7 @@ class Settings(BaseSettings):
     agent_max_steps: int = Field(default=30, ge=1, le=200)
     agent_task_timeout_seconds: int = Field(default=900, ge=10, le=7200)
     tool_timeout_seconds: float = Field(default=60.0, gt=0, le=600)
+    tool_max_output_chars: int = Field(default=200_000, ge=1, le=10_000_000)
 
     sandbox_mode: SandboxMode = SandboxMode.SUBPROCESS
     sandbox_network_enabled: bool = False
@@ -210,6 +211,7 @@ class Settings(BaseSettings):
             "agent_max_steps": self.agent_max_steps,
             "agent_task_timeout_seconds": self.agent_task_timeout_seconds,
             "tool_timeout_seconds": self.tool_timeout_seconds,
+            "tool_max_output_chars": self.tool_max_output_chars,
             "sandbox_mode": self.sandbox_mode.value,
             "sandbox_network_enabled": self.sandbox_network_enabled,
             "sandbox_timeout_seconds": self.sandbox_timeout_seconds,

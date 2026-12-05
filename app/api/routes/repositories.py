@@ -26,6 +26,7 @@ from app.core.database import DatabaseManager
 from app.repository.dependency import DependencyGraphData
 from app.repository.indexer import IndexingResult
 from app.repository.scanner import ScanOptions
+from app.services.factory import build_repository_service
 from app.services.repository_service import RepositoryService
 
 router = APIRouter(prefix="/repositories", tags=["repositories"])
@@ -38,7 +39,7 @@ def get_repository_service(
 ) -> RepositoryService:
     """Build the shared repository use-case service for a request."""
 
-    return RepositoryService(session, database, settings)
+    return build_repository_service(session, database, settings)
 
 
 RepositoryServiceDep = Annotated[RepositoryService, Depends(get_repository_service)]
@@ -64,7 +65,7 @@ def _scan_response(
 ) -> ScanRepositoryResponse:
     database: DatabaseManager = request.app.state.db
     with database.session_scope() as session:
-        service = RepositoryService(session, database, request.app.state.settings)
+        service = build_repository_service(session, database, request.app.state.settings)
         repository = service.get_repository(result.repository_id)
         repository_payload = RepositoryResponse.model_validate(repository)
     return ScanRepositoryResponse(

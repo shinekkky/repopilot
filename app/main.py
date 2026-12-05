@@ -16,11 +16,15 @@ from app.core.config import Settings, get_settings
 from app.core.constants import APP_DESCRIPTION
 from app.core.database import DatabaseManager
 from app.core.logging import configure_logging, get_logger
+from app.tools.registry import ToolRegistry
 
 logger = get_logger("repopilot.app")
 
 
-def create_app(settings: Settings | None = None) -> FastAPI:
+def create_app(
+    settings: Settings | None = None,
+    registry: ToolRegistry | None = None,
+) -> FastAPI:
     """Build a FastAPI application with isolated settings and database state."""
 
     resolved_settings = settings or get_settings()
@@ -30,6 +34,8 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     )
 
     database = DatabaseManager(resolved_settings)
+    tool_registry = registry if registry is not None else ToolRegistry()
+    tool_registry.freeze()
 
     @asynccontextmanager
     async def lifespan(_app: FastAPI) -> AsyncIterator[None]:
@@ -52,6 +58,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     )
     application.state.settings = resolved_settings
     application.state.db = database
+    application.state.tool_registry = tool_registry
 
     application.add_middleware(RequestContextMiddleware)
     application.include_router(health_router, prefix=resolved_settings.api_prefix)

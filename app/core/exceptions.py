@@ -147,6 +147,36 @@ class ToolTimeoutError(ToolError):
     retryable = True
 
 
+class ToolValidationError(InvalidInputError):
+    """Tool arguments failed schema or semantic validation."""
+
+    code = "tool_validation_error"
+
+
+class ToolPermissionDeniedError(PermissionDeniedError):
+    """The caller lacks permission to execute a tool."""
+
+    code = "tool_permission_denied"
+
+
+class ToolExecutionError(ToolError):
+    """A tool raised an unexpected error during execution."""
+
+    code = "tool_execution_error"
+
+
+class ToolOutputTooLargeError(ToolError):
+    """A tool produced output above the configured size limit."""
+
+    code = "tool_output_too_large"
+
+
+class ToolRegistrationError(ToolError):
+    """A tool definition is invalid or conflicts with the registry."""
+
+    code = "tool_registration_error"
+
+
 class PatchConflictError(RepoPilotError):
     """A patch no longer applies to the current file state."""
 
