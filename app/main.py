@@ -17,6 +17,7 @@ from app.core.constants import APP_DESCRIPTION
 from app.core.database import DatabaseManager
 from app.core.logging import configure_logging, get_logger
 from app.tools.registry import ToolRegistry
+from app.tools.repository import build_repository_tool_registry
 
 logger = get_logger("repopilot.app")
 
@@ -34,7 +35,7 @@ def create_app(
     )
 
     database = DatabaseManager(resolved_settings)
-    tool_registry = registry if registry is not None else ToolRegistry()
+    tool_registry = registry if registry is not None else build_repository_tool_registry()
     tool_registry.freeze()
 
     @asynccontextmanager

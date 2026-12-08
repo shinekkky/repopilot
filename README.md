@@ -2,13 +2,13 @@
 
 **Autonomous Software Engineering Agent & Evaluation Platform**
 
-> **Project status: P1 complete. P2–P9 are not implemented yet.**
+> **Project status: P0 and P1 are complete. P2 tool execution infrastructure
+> is complete and the `search_code` built-in tool is implemented; the other
+> four repository tools are not implemented yet.**
 >
-> RepoPilot now has a real, persistent Repository Intelligence layer: safe
-> repository scanning, Python AST extraction, incremental SQLite symbol indexing,
-> FTS5 keyword retrieval, static import graphs, deterministic context building,
-> repository APIs, and repository CLI commands. The agent loop, patch engine,
-> sandbox, benchmark evaluation, and web UI remain planned work.
+> RepoPilot provides persistent Repository Intelligence through its repository
+> APIs and CLI, plus a Python tool execution layer whose default registry
+> contains `search_code`. P3–P9 remain planned.
 
 ## Why RepoPilot
 
@@ -38,7 +38,9 @@ The project follows two non-negotiable constraints:
 | P1 | Semantic retrieval interface with explicit unavailable degradation | Complete |
 | P1 | Deterministic, token-budgeted Repository Context Builder | Complete |
 | P1 | Repository APIs and CLI commands | Complete |
-| P2–P9 | Tool calling, agent loop, patch/test engineering, sandbox, evaluation, UI, multi-agent | **Not implemented** |
+| P2 | Tool contracts, registry, read-only policy, synchronous executor, and cooperative deadline | **Infrastructure complete** |
+| P2 | Built-in repository tools: `search_code` implemented; `read_file`, `find_symbol`, `get_dependencies`, `build_context` | **Partial** |
+| P3–P9 | Agent planner and loop, model-backed function calling, patch engine, sandbox, trace persistence, benchmark evaluator, UI, multi-agent | **Not implemented** |
 
 ### P1 in detail
 
@@ -62,6 +64,63 @@ The project follows two non-negotiable constraints:
 - **Context**: repository summary, relevant files/symbols, static dependency
   context, full function/class snippets, warnings, and a conservative
   character-based token budget. No LLM is called.
+
+### P2 tool execution infrastructure
+
+- `BaseTool` defines stateless tools, validates arguments with Pydantic, and
+  exports function schemas. `ToolRegistry` holds registered tools and is frozen
+  when the application is created.
+- `ToolPolicy` admits only allowlisted names with `READ` permission. This is a
+  tool capability allowlist, not user authentication, RBAC, or a sandbox.
+- `ToolExecutor` runs a registered tool synchronously. Each authorized,
+  validated call uses its own database Session and `RepositoryService`; the
+  database scope commits on success, rolls back on exceptions, and closes the
+  Session in both cases.
+- `ToolResult` provides a consistent success/error shape. The executor
+  normalizes successful payloads to JSON-compatible values and structurally
+  trims or rejects oversized payloads. It emits structured start, completion,
+  and failure events with timing and the logging context available to the call.
+- `ToolDeadline` is cooperative. The executor checks before running the tool
+  and again when it returns, before the Session can commit. Tools can check
+  during execution. A synchronous tool that does not check cannot be forcibly
+  stopped; a late return becomes `tool_timeout` and its output is discarded.
+
+The default application registry contains the `search_code` built-in tool and
+is frozen at application creation. `search_code` reuses the existing keyword
+retriever through `RepositoryService.search`; it does not implement a second
+search engine. Its inputs are `repository_id` (required), `query` (required,
+1–500 characters), and `limit` (default 10, 1–50). Its output contains the
+repository ID, query, total, `retrieval_mode`, semantic status, and ranked
+results with relative `file_path`, optional `symbol_id`, symbol metadata,
+`start_line`/`end_line`, score, match reason, and snippet. It has no
+`file_path` or `language` filter and no semantic, embedding, or vector search;
+`semantic_status.available` is always `false` today.
+
+Tools are invoked through `ToolExecutor`, not by calling `run()` directly. For
+example, after scanning a repository:
+
+```python
+from app.api.dependencies import get_tool_executor
+from app.main import create_app
+
+application = create_app()
+executor = get_tool_executor(
+    application.state.tool_registry,
+    application.state.db,
+    application.state.settings,
+)
+result = executor.execute(
+    "search_code",
+    {"repository_id": repository_id, "query": "calculate order total", "limit": 5},
+)
+```
+
+The other built-ins (`read_file`, `find_symbol`, `get_dependencies`, and
+`build_context`) are not implemented as tools yet. The existing repository APIs
+and CLI remain available independently. Function schema export does not call a
+model; the model-backed function-calling chain, Agent Planner and Agent Loop,
+Patch Engine, Sandbox, trace persistence, and Benchmark Evaluator are not
+implemented.
 
 ## Quick start
 
@@ -91,7 +150,8 @@ repopilot serve
 - Liveness: <http://127.0.0.1:8000/api/v1/health/live>
 - Readiness: <http://127.0.0.1:8000/api/v1/health/ready>
 
-The API binds to loopback by default. No model API key is required for P0/P1.
+The API binds to loopback by default. No model API key is required for the
+implemented repository features or tool execution infrastructure.
 
 ## Scan a repository
 
@@ -182,6 +242,8 @@ All settings use the `REPOPILOT_` prefix. See [`.env.example`](.env.example).
 | `REPOPILOT_REPOSITORY_MAX_SEARCH_LIMIT` | `50` | Search result cap |
 | `REPOPILOT_REPOSITORY_CONTEXT_TOKEN_BUDGET` | `4000` | Default estimated context budget |
 | `REPOPILOT_REPOSITORY_MAX_CONTEXT_TOKEN_BUDGET` | `50000` | Context budget cap |
+| `REPOPILOT_TOOL_TIMEOUT_SECONDS` | `60` | Default cooperative deadline; a tool can override it |
+| `REPOPILOT_TOOL_MAX_OUTPUT_CHARS` | `200000` | Default compact JSON character limit for a successful tool payload; a tool can override it |
 | `REPOPILOT_LLM_MODEL` | `gpt-4.1-mini` | Future model selection |
 | `REPOPILOT_LLM_API_KEY` | unset | `SecretStr`; never logged |
 | `REPOPILOT_SANDBOX_MODE` | `subprocess` | Docker isolation is not implemented |
@@ -214,13 +276,23 @@ app/
 │   ├── dependency/                  # Static import graph + NetworkX queries
 │   ├── retrieval/                   # Keyword/semantic boundary/ranking
 │   └── context/                     # Token budget + context builder
-├── services/repository_service.py   # Shared API/CLI use cases
+├── services/
+│   ├── repository_service.py        # Shared repository use cases
+│   └── factory.py                   # Scoped service construction for API and tools
+├── tools/
+│   ├── base.py                      # BaseTool, validation, and function schemas
+│   ├── result.py                    # ToolResult and JSON normalization
+│   ├── registry.py                  # Application-scoped tool registry
+│   ├── policy.py                    # Read-only capability allowlist
+│   ├── executor.py                  # ToolExecutor, ToolDeadline, and output limits
+│   └── repository/
+│       └── search_code.py           # Built-in keyword search tool
 ├── cli.py                           # Typer CLI
-└── main.py                          # FastAPI app factory
+└── main.py                          # FastAPI app factory and frozen registry
 
 tests/
-├── unit/                            # P0 + P1 unit tests
-├── integration/                     # APIs, indexing, CLI
+├── unit/                            # Core, repository, and tool infrastructure tests
+├── integration/                     # APIs, indexing, CLI, and tool execution
 └── security/                        # Secret and scanner boundaries
 
 scripts/smoke_http.py                # P0 HTTP smoke
@@ -271,19 +343,11 @@ python scripts/smoke_repository_api.py
 python scripts/smoke_http.py
 ```
 
-Current verified result:
-
-```text
-208 passed, 1 skipped
-94% branch coverage
-Ruff: all checks passed
-P1 HTTP smoke: scan/files/symbols/dependencies/search/context all 200
-P0 HTTP smoke: liveness 200, readiness 200, error envelope 404
-pip check: no broken requirements
-```
-
-The skipped test is the Windows symlink test; the environment does not grant
-symbolic-link creation. Scanner symlink skipping remains implemented.
+See the [P0](docs/reports/P0.md) and [P1](docs/reports/P1.md) reports for the
+historical stage results, including the HTTP smoke runs. The current suite also
+covers tool registration, policy, execution, and Session lifecycle. On Windows,
+the scanner's symlink test is skipped if the environment does not allow
+creating a symbolic link.
 
 ## Security posture
 
@@ -295,7 +359,8 @@ symbolic-link creation. Scanner symlink skipping remains implemented.
 - Path containment is checked with resolved paths, not string prefixes.
 - Symlinks are skipped by default.
 - API binds to loopback. Authentication and multi-user authorization are absent.
-- P1 provides no code-execution sandbox, command allowlist, or Docker isolation.
+- The tool capability allowlist does not sandbox registered Python code. No
+  code-execution sandbox, shell command allowlist, or Docker isolation is implemented.
 - Semantic retrieval is unavailable without a real embedding provider; keyword
   results are never relabeled as semantic.
 - Token counts are conservative character-based estimates, not provider-billed
@@ -320,8 +385,8 @@ symbolic-link creation. Scanner symlink skipping remains implemented.
 | --- | --- |
 | P0 | Foundation, configuration, logging, errors, health, tests — **complete** |
 | P1 | Repository Intelligence, APIs, CLI, tests — **complete** |
-| P2 | Tool registry, schemas, permissions, real file/search/git tools |
-| P3 | Planner, state machine, custom multi-turn agent loop, context management |
+| P2 | Tool execution infrastructure and `search_code` — **complete**; the remaining four built-in repository tools — **planned** (Batch 2.4) |
+| P3 | Agent Planner, state machine, Agent Loop, model-backed function calling, context management — **planned** |
 | P4 | Patch engine, test generation, pytest/ruff integration, verification |
 | P5 | Sandbox, retry controller, failure diagnosis, recovery |
 | P6 | Trace persistence, metrics, observability |

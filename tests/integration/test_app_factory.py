@@ -96,8 +96,10 @@ def test_app_has_a_frozen_default_tool_registry(tmp_path: Path) -> None:
 
     assert isinstance(registry, ToolRegistry)
     assert registry.is_frozen is True
-    assert registry.list_tools() == []
-    assert registry.export_tool_schemas() == []
+    assert [tool.name for tool in registry.list_tools()] == ["search_code"]
+    assert [schema["function"]["name"] for schema in registry.export_tool_schemas()] == [
+        "search_code"
+    ]
 
 
 def test_each_app_instance_gets_its_own_default_registry(tmp_path: Path) -> None:

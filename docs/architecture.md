@@ -1,7 +1,9 @@
 # RepoPilot Architecture
 
-> **Scope: P0 + P1 implemented.** P2–P9 are planned and are explicitly marked
-> as such. No planned capability is represented as complete.
+> **Scope: P0 and P1 are complete.** P2 tool execution infrastructure and the
+> `search_code` built-in tool are complete; `read_file`, `find_symbol`,
+> `get_dependencies`, and `build_context` are not implemented yet. P3–P9
+> remain planned.
 
 ## 1. Architectural goals
 
@@ -51,9 +53,13 @@ flowchart LR
 
 ### Request lifecycle
 
-- `app.main.create_app(settings)` creates an isolated FastAPI instance and
-  `DatabaseManager`.
-- FastAPI lifespan creates runtime directories and all registered ORM tables.
+- `app.main.create_app(settings, registry=None)` creates an isolated FastAPI
+  instance and `DatabaseManager`. When no registry is supplied it builds the
+  repository tool registry (currently `search_code`); it freezes the supplied
+  or built registry and stores it in `app.state.tool_registry`. An injected
+  registry is used as-is and is not merged with built-ins.
+- FastAPI lifespan creates runtime directories and all registered ORM tables,
+  and disposes the database engine at shutdown.
 - `RequestContextMiddleware` validates/generates `X-Request-ID`, binds logging
   context, and records request duration/status.
 - Expected errors, HTTP errors, validation errors, and unexpected exceptions map
@@ -90,6 +96,55 @@ sequenceDiagram
     A-->>C: 200
 ```
 
+### P2 tool execution lifecycle
+
+The tool layer is a Python interface, not a new HTTP endpoint. FastAPI's
+`get_tool_executor` dependency builds an executor when resolved; it shares the
+application's frozen `ToolRegistry` but holds neither a Session nor per-call
+execution state. The default registry contains `search_code`.
+
+1. `ToolExecutor` looks up the tool, validates arguments via `BaseTool`, and
+   authorizes the tool via `ToolPolicy`. The policy checks the tool name and
+   `READ` permission. It is a capability allowlist for registered code, not
+   user authentication, RBAC, or an execution sandbox.
+2. The executor checks a monotonic `ToolDeadline` before opening an independent
+   `session_scope()`. Inside that scope, it builds `RepositoryService` via the
+   shared factory and binds the deadline while invoking `run(args, service)`.
+3. The executor checks the deadline again immediately after `run()` returns,
+   before the scope commits. A tool can also check cooperatively during `run()`
+   using `current_deadline()`. Both timeout paths restore the previous deadline
+   context, roll back and close the Session, and return `tool_timeout` without
+   the tool's payload. The deadline does not force-stop synchronous work or
+   bound the time spent waiting for a non-cooperative tool to return.
+4. After a successful scope exit, the executor normalizes the payload to JSON,
+   trims it structurally or rejects it if it exceeds the configured character
+   limit, and packages the result as `ToolResult`. Tools may override the
+   timeout and character limit. Structured start, completion, and failure logs
+   carry available request/task/trace IDs; they are not persisted tool traces.
+
+### P2 built-in search_code
+
+`SearchCodeTool` is the only implemented built-in. It is a thin adapter over
+`RepositoryService.search`: it declares a Pydantic argument model
+(`repository_id`, `query`, `limit`), calls the existing keyword retriever, and
+projects the resulting `SearchResponse` into an explicit JSON-safe payload.
+The tool does not open a Session, access the database directly, read the file
+system, or implement a second search algorithm.
+
+- Inputs: `repository_id` (required, non-blank), `query` (required, 1–500
+  characters), `limit` (default 10, 1–50). `file_path` and `language` filters
+  are intentionally absent because the service does not support them.
+- Output: repository ID, query, total, `retrieval_mode`, semantic status, and
+  ranked results containing relative `file_path`, optional `symbol_id`,
+  symbol metadata, `start_line`/`end_line`, score, match reason, and snippet.
+- Retrieval is keyword-only. `semantic_status.available` remains `false`; no
+  embedding or vector search exists. The tool does not call an LLM.
+
+The remaining four built-ins (`read_file`, `find_symbol`, `get_dependencies`,
+and `build_context`) are not implemented. Function schemas can be exported, but
+there is no model-backed function-calling chain, Agent Planner, Agent Loop,
+Patch Engine, Sandbox, trace persistence, or Benchmark Evaluator.
+
 ## 3. Module responsibilities
 
 | Module | Responsibility | Status |
@@ -112,6 +167,14 @@ sequenceDiagram
 | `app/services/repository_service.py` | API/CLI use-case orchestration | P1 |
 | `app/api/routes/repositories.py` | Repository HTTP surface | P1 |
 | `app/cli.py` | Config, server, repository commands | P0/P1 |
+| `app/services/factory.py` | Shared scoped service construction for API routes and tools | P2 |
+| `app/api/dependencies.py` | App state access and request-scoped tool executor factory | P0/P2 |
+| `app/tools/base.py` | `BaseTool`, argument validation, and function schema export | P2 |
+| `app/tools/result.py` | `ToolResult`, typed errors, and JSON normalization | P2 |
+| `app/tools/registry.py` | Tool registration, lookup, schema export, and freeze | P2 |
+| `app/tools/policy.py` | Read-only tool capability allowlist | P2 |
+| `app/tools/executor.py` | `ToolExecutor`, `ToolDeadline`, Session scope, output limits, and structured logs | P2 |
+| `app/tools/repository/search_code.py` | Built-in `search_code` adapter over `RepositoryService.search` | P2 |
 
 ## 4. Persistence model
 
@@ -288,10 +351,12 @@ Current controls:
 - recursive secret redaction in logs/errors
 - semantic unavailability cannot be spoofed
 - all repository APIs use the P0 error envelope and request ID
+- tool execution checks a read-only capability allowlist; it does not isolate
+  or sandbox registered Python code
 
 Explicitly absent:
 
-- authentication and multi-tenant authorization
+- user authentication, RBAC, and multi-tenant authorization
 - global repository path allowlist
 - code execution sandbox
 - command allowlist
@@ -316,8 +381,12 @@ results. Coverage includes:
 - API error envelopes, request IDs, no absolute path leakage
 - real CLI execution
 
-Current result: **208 passed, 1 skipped, 94% branch coverage**. The skipped test
-is Windows symlink creation; the environment does not grant that permission.
+P2 infrastructure tests cover tool contracts, registry isolation, policy,
+structured execution results, and Session lifecycle with test tools and
+SQLite. Deadline regression tests cover both cooperative checks and a
+non-cooperative synchronous tool returning after its deadline. See the
+[P1 report](reports/P1.md) for the historical P1 test baseline. The Windows
+symlink creation test is skipped when the environment does not permit it.
 
 ## 12. Stage gates
 
@@ -331,9 +400,13 @@ P1 is accepted only when:
 - real HTTP and CLI smoke tests pass;
 - documentation records limitations honestly.
 
-P2 may begin only after P1 acceptance. P2 will add the tool registry and
-permissioned tool execution; it must not alter P0/P1 public behavior without
-compatibility tests.
+P0 and P1 are complete. P2 has delivered the tool execution infrastructure and
+the `search_code` built-in; the remaining four repository tools are planned for
+later batches. P2 changes must preserve P0/P1 public behavior, with
+compatibility tests for any intentional changes.
+P3 onward remains planned: agent planning, agent loop, and model-backed function
+calling (P3); patch and test engineering (P4); sandbox (P5); trace persistence
+(P6); benchmark evaluation (P7); APIs and UI (P8); system testing (P9).
 
 ## 13. Key decisions
 

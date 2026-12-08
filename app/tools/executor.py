@@ -12,12 +12,11 @@ Architectural constraints implemented here:
   looks tools up; it never registers or mutates registry state.
 - **Tool instances are stateless** (enforced by ``BaseTool``), so the same
   frozen registry of instances can safely serve concurrent requests.
-- **Timeouts are collaborative.`` ``BaseTool.run`` is synchronous, so a
-  deadline can never forcibly terminate a running tool: the executor checks
-  the deadline before any work starts, and tools that want cooperative
-  abortion may call :func:`current_deadline` and
-  :meth:`ToolDeadline.check`. A deadline is therefore an honest scheduling
-  contract, not a kill switch.
+- **Timeouts are cooperative.** ``BaseTool.run`` is synchronous, so the
+  executor checks the deadline before execution and immediately after the
+  tool returns. Tools may also check it during execution via
+  :func:`current_deadline` and :meth:`ToolDeadline.check`. A tool that does
+  not cooperate cannot be interrupted; its late result is rejected on return.
 - **The read-only policy is a capability boundary, not authentication.**
   ``ToolPolicy`` decides which tool definitions may run; it grants no user
   identity, no tenant isolation, and no sandbox.
@@ -309,6 +308,7 @@ class ToolExecutor:
                 deadline_token = _CURRENT_DEADLINE.set(deadline)
                 try:
                     output = tool.run(validated_args, service)
+                    deadline.check()
                 finally:
                     _CURRENT_DEADLINE.reset(deadline_token)
         except Exception as exc:

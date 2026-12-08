@@ -589,6 +589,45 @@ def test_tool_can_cooperatively_abort_on_its_deadline() -> None:
     assert "Traceback" not in result.error.message
 
 
+def test_synchronous_tool_returning_after_deadline_fails_and_closes_session() -> None:
+    clock = FakeClock(start=100.0)
+    database = FakeDatabase()
+    private_output = "private tool output from C:/internal/repository"
+
+    class OverrunningProbe(EchoProbe):
+        timeout_seconds = 5.0
+
+        def run(self, args: BaseModel, service: RepositoryService) -> object:
+            clock.advance(6.0)
+            return {"payload": private_output}
+
+    executor = _executor(registry=_registry(OverrunningProbe()), database=database, clock=clock)
+
+    result = executor.execute("search_code", {"query": "x"})
+
+    assert clock() == 106.0  # The tool ran and returned; it was not rejected before execution.
+    assert result.success is False
+    assert result.error is not None
+    assert result.error.code is ToolErrorCode.TOOL_TIMEOUT
+    assert result.error.retryable is True
+    assert result.data is None
+    assert result.error.message == "Tool execution exceeded its 5 second deadline"
+    assert result.error.details == {
+        "tool_name": "search_code",
+        "timeout_seconds": 5.0,
+        "elapsed_seconds": 6.0,
+    }
+    serialized = result.model_dump_json()
+    assert "Traceback" not in serialized
+    assert "C:/internal/repository" not in serialized
+    assert private_output not in serialized
+    (session,) = database.sessions
+    assert session.rolled_back is True
+    assert session.committed is False
+    assert session.closed is True
+    assert current_deadline() is None
+
+
 def test_current_deadline_is_none_outside_execution() -> None:
     assert current_deadline() is None
 
