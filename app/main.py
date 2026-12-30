@@ -15,6 +15,7 @@ from app.api.routes.agent import router as agent_router
 from app.api.routes.health import router as health_router
 from app.api.routes.patch import router as patch_router
 from app.api.routes.repositories import router as repository_router
+from app.api.routes.testing import router as testing_router
 from app.api.routes.workspace import router as workspace_router
 from app.core.config import Settings, get_settings
 from app.core.constants import APP_DESCRIPTION
@@ -76,6 +77,7 @@ def create_app(
     application.include_router(agent_router, prefix=resolved_settings.api_prefix)
     application.include_router(workspace_router, prefix=resolved_settings.api_prefix)
     application.include_router(patch_router, prefix=resolved_settings.api_prefix)
+    application.include_router(testing_router, prefix=resolved_settings.api_prefix)
     register_exception_handlers(application)
     return application
 

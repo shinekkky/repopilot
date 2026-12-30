@@ -43,6 +43,17 @@ WORKSPACE_READ_TOOLS: frozenset[str] = frozenset(
     }
 )
 
+#: Test-discovery/inspection READ tools. ``run_tests`` is deliberately absent:
+#: it is EXECUTE and denied by default.
+TESTING_READ_TOOLS: frozenset[str] = frozenset(
+    {
+        "discover_tests",
+        "get_test_run",
+        "list_test_runs",
+        "analyze_test_failure",
+    }
+)
+
 #: WRITE tools that only *propose* state and never mutate the original
 #: repository or apply changes. ``create_workspace`` snapshots into an isolated
 #: directory; ``create_patch`` writes a ``PENDING_APPROVAL`` record.
@@ -97,7 +108,7 @@ class ToolPolicy:
 
         permission = tool.permission
         if permission is ToolPermission.READ:
-            if name in (READ_ONLY_TOOLS | WORKSPACE_READ_TOOLS):
+            if name in (READ_ONLY_TOOLS | WORKSPACE_READ_TOOLS | TESTING_READ_TOOLS):
                 return
             raise ToolPermissionDeniedError(
                 f"Tool '{name}' is not on the read-only allowlist",

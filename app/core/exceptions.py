@@ -325,6 +325,63 @@ class PatchApplyError(PatchError):
     http_status = 500
 
 
+class TestingError(RepoPilotError):
+    """A test discovery or execution operation failed."""
+
+    code = "testing_error"
+    category = ErrorCategory.TESTING
+
+
+class TestDiscoveryError(TestingError):
+    """Test discovery could not complete."""
+
+    code = "test_discovery_error"
+    http_status = 400
+
+
+class TestRunNotFoundError(NotFoundError):
+    """A test run ID is not present in the store."""
+
+    code = "test_run_not_found"
+    category = ErrorCategory.TESTING
+
+
+class TestExecutionError(TestingError):
+    """A test run failed to execute."""
+
+    code = "test_execution_error"
+    http_status = 500
+
+
+class TestExecutionDisabledError(TestingError):
+    """Test execution is disabled by policy or configuration."""
+
+    code = "test_execution_disabled"
+    http_status = 403
+
+
+class SandboxUnavailableError(TestingError):
+    """No safe container runtime is available for test execution."""
+
+    code = "sandbox_unavailable"
+    http_status = 503
+    retryable = True
+
+
+class TestRunStateError(TestingError):
+    """An operation is illegal in the test run's current state."""
+
+    code = "test_run_state_error"
+    http_status = 409
+
+
+class RecoveryStateError(TestingError):
+    """A recovery-loop operation is illegal in the session's current state."""
+
+    code = "recovery_state_error"
+    http_status = 409
+
+
 class EvaluationError(RepoPilotError):
     """Benchmark or evaluation execution failed."""
 

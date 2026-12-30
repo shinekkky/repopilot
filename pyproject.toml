@@ -69,6 +69,11 @@ minversion = "8.0"
 addopts = "-ra --strict-config --strict-markers"
 testpaths = ["tests"]
 pythonpath = ["."]
+filterwarnings = [
+  # Domain models/enums named ``Test*`` (TestRun, TestFramework, ...) are imported
+  # into test modules and pytest mistakes them for test classes.
+  "ignore::pytest.PytestCollectionWarning",
+]
 markers = [
   "unit: isolated unit tests",
   "integration: integration tests across modules or HTTP boundaries",

@@ -1,10 +1,11 @@
 # RepoPilot Architecture
 
 > **Scope: P0, P1, P2, and P3 are complete.** This includes repository
-> intelligence, the five built-in repository tools, the agent loop, and the
-> approval-gated workspace/patch workflow. The agent proposes changes in an
-> isolated workspace; only the user approves, applies, and rolls them back.
-> P4–P9 remain planned.
+> intelligence, the five built-in repository tools, the agent loop, the
+> approval-gated workspace/patch workflow, and secure (container-only) test
+> discovery, execution, failure analysis, and a bounded recovery loop. The agent
+> proposes changes; only the user approves and applies them, and tests run only
+> inside a container runtime. P4–P9 remain planned.
 
 ## 1. Architectural goals
 
@@ -201,6 +202,9 @@ Workspaces and patches are described in full in
 | `app/api/routes/agent.py` | Agent task HTTP surface | P3 |
 | `app/api/routes/workspace.py` | Workspace HTTP surface | P3 |
 | `app/api/routes/patch.py` | Patch HTTP surface | P3 |
+| `app/api/routes/testing.py` | Test discovery/execution HTTP surface | P3 |
+| `app/testing/` | Discovery, sandbox executor, parser, analyzer, recovery | P3 |
+| `app/tools/testing/` | Five test-discovery/execution tools | P3 |
 
 ## 4. Persistence model
 
@@ -275,8 +279,23 @@ reports the fallback in warnings.
   lifecycle transition (`created`, `approved`, `rejected`, `applied`,
   `apply_failed`, `rolled_back`).
 
-No test-run, trace-persistence, or benchmark tables exist yet; they belong to
-later stages.
+### `test_runs`
+
+- id, task/workspace/patch foreign keys, framework, command profile, status,
+  exit code, timestamps, duration, truncated stdout/stderr, sandbox metadata,
+  failure summary, error.
+
+### `test_case_results`
+
+- run foreign key, test id, status, duration, error type/message, traceback
+  summary, source file/line.
+
+### `recovery_sessions`
+
+- workspace foreign key, task, status, round, max rounds, current patch/run IDs,
+  final report, timestamps.
+
+No trace-persistence or benchmark tables exist yet; they belong to later stages.
 
 ## 5. Repository scanning
 

@@ -50,6 +50,7 @@ from app.core.logging import get_logger, redact_sensitive_data
 from app.services.factory import (
     build_patch_service,
     build_repository_service,
+    build_testing_service,
     build_workspace_service,
 )
 from app.tools.base import BaseTool
@@ -332,6 +333,8 @@ class ToolExecutor:
             return build_workspace_service(session, self._database, self._settings)
         if kind == "patch":
             return build_patch_service(session, self._database, self._settings)
+        if kind == "testing":
+            return build_testing_service(session, self._database, self._settings)
         return build_repository_service(session, self._database, self._settings)
 
     def _resolve_timeout(self, tool: BaseTool) -> float:

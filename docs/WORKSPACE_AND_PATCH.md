@@ -141,3 +141,10 @@ repopilot workspace inspect --workspace-id <id>
 repopilot workspace files   --workspace-id <id>
 repopilot patch preview|validate|approve|apply|rollback --patch-id <id>
 ```
+
+## 6. Testing and recovery
+
+Applied patches are validated by the test-execution layer: static discovery,
+container-only execution, result parsing, failure analysis, and the bounded
+recovery loop. See [TEST_EXECUTION.md](TEST_EXECUTION.md) and
+[RECOVERY_LOOP.md](RECOVERY_LOOP.md).

@@ -94,6 +94,19 @@ class Settings(BaseSettings):
     sandbox_max_output_bytes: int = Field(default=1_000_000, ge=1024, le=100_000_000)
     sandbox_max_memory_mb: int = Field(default=512, ge=64, le=32_768)
     sandbox_max_cpu_seconds: int = Field(default=60, ge=1, le=3600)
+    sandbox_max_pids: int = Field(default=128, ge=1, le=4096)
+
+    # Test execution is disabled until the user enables it and a real container
+    # runtime is available. The sandbox never falls back to host execution.
+    testing_execution_enabled: bool = False
+    testing_image: str = "python:3.11-slim"
+    testing_max_duration_seconds: int = Field(default=600, ge=10, le=7200)
+    testing_max_output_bytes: int = Field(default=1_000_000, ge=1024, le=100_000_000)
+    testing_max_concurrent_runs: int = Field(default=1, ge=1, le=64)
+    testing_max_test_files: int = Field(default=1000, ge=1, le=10_000)
+
+    recovery_max_rounds: int = Field(default=3, ge=1, le=10)
+    recovery_max_test_runs: int = Field(default=10, ge=1, le=100)
 
     @field_validator("api_prefix")
     @classmethod
@@ -169,6 +182,16 @@ class Settings(BaseSettings):
             return None
         return value
 
+    @field_validator("testing_image")
+    @classmethod
+    def validate_testing_image(cls, value: str) -> str:
+        image = value.strip()
+        if not image:
+            raise ValueError("testing_image must not be blank")
+        if any(char in image for char in ";&|`$<>\\\"' \t\n"):
+            raise ValueError("testing_image must be a plain image reference")
+        return image
+
     @property
     def database_path(self) -> Path | None:
         """Return the resolved SQLite file path, or ``None`` for in-memory DBs."""
@@ -235,6 +258,15 @@ class Settings(BaseSettings):
             "sandbox_max_output_bytes": self.sandbox_max_output_bytes,
             "sandbox_max_memory_mb": self.sandbox_max_memory_mb,
             "sandbox_max_cpu_seconds": self.sandbox_max_cpu_seconds,
+            "sandbox_max_pids": self.sandbox_max_pids,
+            "testing_execution_enabled": self.testing_execution_enabled,
+            "testing_image": self.testing_image,
+            "testing_max_duration_seconds": self.testing_max_duration_seconds,
+            "testing_max_output_bytes": self.testing_max_output_bytes,
+            "testing_max_concurrent_runs": self.testing_max_concurrent_runs,
+            "testing_max_test_files": self.testing_max_test_files,
+            "recovery_max_rounds": self.recovery_max_rounds,
+            "recovery_max_test_runs": self.recovery_max_test_runs,
         }
 
 

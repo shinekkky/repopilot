@@ -2,11 +2,12 @@
 
 **Autonomous Software Engineering Agent & Evaluation Platform**
 
-> **Project status: P0, P1, and P2 are complete.** RepoPilot provides
-> persistent Repository Intelligence, an agent loop with a read + proposal tool
-> registry, and an approval-gated workspace/patch workflow. The agent can
-> retrieve code, snapshot an isolated workspace, and *propose* changes; only the
-> user can approve, apply, and roll back those changes. P4–P9 remain planned.
+> **Project status: P0, P1, P2, and P3 are complete.** RepoPilot provides
+> persistent Repository Intelligence, an agent loop, an approval-gated
+> workspace/patch workflow, and secure (container-only) test discovery,
+> execution, failure analysis, and a bounded recovery loop. The agent proposes
+> changes; only the user approves and applies them, and tests run only inside a
+> container runtime — never on the host. P4–P9 remain planned.
 
 ## Why RepoPilot
 
@@ -40,7 +41,8 @@ The project follows two non-negotiable constraints:
 | P2 | Built-in repository tools: `repository_summary`, `search_symbols`, `search_code`, `get_dependencies`, `build_context` | **Complete** |
 | P3 | Agent planner, state machine, agent loop, in-process task service, API/CLI | **Complete** |
 | P3 | Isolated workspaces, patch engine, unified diff, approval workflow, apply + rollback | **Complete** |
-| P4–P9 | Test generation, sandbox, trace persistence, benchmark evaluator, UI, multi-agent | **Not implemented** |
+| P3 | Static test discovery, secure container-only execution, result parsing, failure analysis, bounded recovery loop | **Complete** |
+| P4–P9 | Test generation, trace persistence, benchmark evaluator, UI, multi-agent | **Not implemented** |
 
 ### P1 in detail
 
@@ -132,6 +134,24 @@ writes (`create_workspace`, `create_patch`). Approval, application, and rollback
 are only reachable through the user-facing API and CLI, never through the agent
 loop. See [docs/WORKSPACE_AND_PATCH.md](docs/WORKSPACE_AND_PATCH.md) and
 [docs/AGENT_CORE.md](docs/AGENT_CORE.md).
+
+### Test execution and recovery
+
+- `discover_tests` statically finds pytest/unittest tests (AST + config files)
+  without executing repository code.
+- `run_tests` is an **EXECUTE** tool, denied to the agent by default. Test
+  execution is user-only and runs **inside Docker** (`--network=none`, non-root,
+  read-only root, `--cap-drop ALL`, no-new-privileges, memory/cpu/pids limits,
+  workspace mounted read-only). Without a runtime it returns
+  `SANDBOX_UNAVAILABLE` — it never falls back to the host.
+- Parsing and failure analysis extract real results (pass/fail/errors/traceback)
+  and classify failures, distinguishing direct evidence from inference.
+- The recovery loop (`RecoveryService`) proposes a fix, waits for user approval,
+  applies, runs the tests, and either finishes or proposes the next fix — bounded
+  by `REPOPILOT_RECOVERY_MAX_ROUNDS` (default 3) and never auto-approving.
+
+See [docs/TEST_EXECUTION.md](docs/TEST_EXECUTION.md) and
+[docs/RECOVERY_LOOP.md](docs/RECOVERY_LOOP.md).
 
 ## Quick start
 
@@ -236,6 +256,14 @@ POST /api/v1/patches/{patch_id}/approve                    approve (user-only)
 POST /api/v1/patches/{patch_id}/reject                     reject (user-only)
 POST /api/v1/patches/{patch_id}/apply                      apply an approved patch
 POST /api/v1/patches/{patch_id}/rollback                   roll back an applied patch
+
+POST /api/v1/testing/discover                             discover tests (static)
+POST /api/v1/testing/runs                                 run tests in the sandbox
+GET  /api/v1/testing/runs                                 list persisted runs (paged)
+GET  /api/v1/testing/runs/{run_id}                        run metadata
+GET  /api/v1/testing/runs/{run_id}/logs                   captured stdout/stderr
+POST /api/v1/testing/runs/{run_id}/cancel                 cancel a queued run
+GET  /api/v1/testing/runs/{run_id}/analysis               failure analysis
 ```
 
 Example: create a workspace, propose a change, approve, and apply.
@@ -295,6 +323,14 @@ All settings use the `REPOPILOT_` prefix. See [`.env.example`](.env.example).
 | `REPOPILOT_AGENT_MAX_TOOL_CALLS` | `20` | Agent tool-call cap |
 | `REPOPILOT_AGENT_MAX_CONTEXT_CHARS` | `200000` | Agent context char cap |
 | `REPOPILOT_AGENT_TASK_TIMEOUT_SECONDS` | `900` | Agent task timeout |
+| `REPOPILOT_TESTING_EXECUTION_ENABLED` | `false` | Gate for container test execution |
+| `REPOPILOT_TESTING_IMAGE` | `python:3.11-slim` | Trusted container test image |
+| `REPOPILOT_TESTING_MAX_DURATION_SECONDS` | `600` | Test run wall-clock cap |
+| `REPOPILOT_TESTING_MAX_OUTPUT_BYTES` | `1000000` | Captured stdout/stderr cap |
+| `REPOPILOT_TESTING_MAX_CONCURRENT_RUNS` | `1` | Concurrent test-run cap |
+| `REPOPILOT_SANDBOX_MAX_PIDS` | `128` | Container process cap |
+| `REPOPILOT_RECOVERY_MAX_ROUNDS` | `3` | Recovery fix-round cap |
+| `REPOPILOT_RECOVERY_MAX_TEST_RUNS` | `10` | Recovery test-run cap |
 | `REPOPILOT_REPOSITORY_MAX_FILES` | `5000` | Scan file cap |
 | `REPOPILOT_REPOSITORY_MAX_FILE_BYTES` | `1000000` | Per-file size cap |
 | `REPOPILOT_REPOSITORY_MAX_SCAN_DEPTH` | `40` | Directory depth cap |
@@ -334,6 +370,7 @@ app/
 │   ├── exceptions.py                # Stable error hierarchy
 │   └── logging.py                   # Structured logs + redaction
 ├── patch/                           # Unified diff, approval, apply, rollback
+├── testing/                         # Discovery, sandbox execution, parsing, analysis, recovery
 ├── repository/
 │   ├── scanner.py                   # Safe filesystem scanning
 │   ├── filters.py                   # Exclusion/containment policy
@@ -356,7 +393,8 @@ app/
 │   ├── factory.py                   # Full agent tool registry builder
 │   ├── repository/                  # Five built-in repository tools
 │   ├── workspace/                   # Four workspace tools
-│   └── patch/                       # Eight patch tools
+│   ├── patch/                       # Eight patch tools
+│   └── testing/                     # Five test-discovery/execution tools
 ├── workspace/                       # Isolated workspace snapshot + path safety
 ├── cli.py                           # Typer CLI (repo/agent/workspace/patch)
 └── main.py                          # FastAPI app factory and frozen registry
@@ -371,9 +409,12 @@ scripts/smoke_repository_api.py      # P1 end-to-end HTTP smoke
 docs/architecture.md                 # Current and planned architecture
 docs/AGENT_CORE.md                   # Agent loop, policy, and workspace/patch integration
 docs/WORKSPACE_AND_PATCH.md          # Workspace isolation + patch approval/rollback design
+docs/TEST_EXECUTION.md               # Discovery, sandbox execution, parsing, analysis
+docs/RECOVERY_LOOP.md                # Bounded, approval-gated fix-test loop
 docs/reports/P0.md                   # P0 stage report
 docs/reports/P1.md                   # P1 stage report
 docs/reports/PHASE_2.md              # P2/P3 agent + workspace/patch stage report
+docs/reports/PHASE_3.md              # P3 test execution + recovery stage report
 ```
 
 ## Repository Intelligence flow
@@ -474,7 +515,7 @@ creating a symbolic link.
 | P0 | Foundation, configuration, logging, errors, health, tests — **complete** |
 | P1 | Repository Intelligence, APIs, CLI, tests — **complete** |
 | P2 | Tool execution infrastructure + five built-in repository tools — **complete** |
-| P3 | Agent planner, state machine, agent loop, workspaces, patch engine, approval + rollback — **complete** |
+| P3 | Agent planner, state machine, agent loop, workspaces, patch engine, approval + rollback, test discovery/execution, recovery loop — **complete** |
 | P4 | Test generation, pytest/ruff integration, verification — **planned** |
 | P5 | Sandbox, retry controller, failure diagnosis, recovery — **planned** |
 | P6 | Trace persistence, metrics, observability — **planned** |

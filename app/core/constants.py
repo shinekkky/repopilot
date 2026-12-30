@@ -180,6 +180,7 @@ class ErrorCategory(StrEnum):
     REPOSITORY = "repository"
     REQUEST = "request"
     SANDBOX = "sandbox"
+    TESTING = "testing"
     TOOL = "tool"
     VALIDATION = "validation"
     WORKSPACE = "workspace"

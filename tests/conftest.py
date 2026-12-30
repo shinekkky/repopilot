@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 import os
+import subprocess
+import sys
 from collections.abc import Callable, Iterator
 from pathlib import Path
 
@@ -11,8 +13,64 @@ from app.core.config import Settings, clear_settings_cache
 from app.core.database import DatabaseManager
 from app.main import create_app
 from app.repository.indexer import IndexingResult, RepositoryIndexer
+from app.testing.executor import TestExecutionResult
+from app.testing.models import CommandProfile
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
+
+
+class LocalSubprocessRunner:
+    """Real subprocess test runner used ONLY in tests to exercise the parser and
+    recovery loop against real pytest/unittest output.
+
+    This is not the production sandbox executor: it runs the host interpreter
+    directly. It exists so that parser and recovery tests use real execution
+    results without a container runtime; the container path is unit-tested
+    separately and is never claimed to be verified by these tests.
+    """
+
+    def run(self, profile: CommandProfile, workspace_dir: Path) -> TestExecutionResult:
+        argv = [sys.executable, *profile.entrypoint[1:]]
+        env = {
+            **os.environ,
+            "PYTHONDONTWRITEBYTECODE": "1",
+            "PYTHONUNBUFFERED": "1",
+        }
+        try:
+            proc = subprocess.run(
+                argv,
+                capture_output=True,
+                timeout=120,
+                cwd=str(workspace_dir),
+                env=env,
+                check=False,
+            )
+            return TestExecutionResult(
+                exit_code=proc.returncode,
+                stdout=proc.stdout.decode("utf-8", errors="replace"),
+                stderr=proc.stderr.decode("utf-8", errors="replace"),
+                stdout_truncated=False,
+                stderr_truncated=False,
+                timed_out=False,
+                sandbox_metadata={"runtime": "host-subprocess-test"},
+            )
+        except subprocess.TimeoutExpired:
+            return TestExecutionResult(
+                exit_code=None,
+                stdout="",
+                stderr="",
+                stdout_truncated=False,
+                stderr_truncated=False,
+                timed_out=True,
+                sandbox_metadata={"runtime": "host-subprocess-test"},
+            )
+
+
+@pytest.fixture
+def local_runner() -> LocalSubprocessRunner:
+    """Return the real-subprocess test runner (host execution, tests only)."""
+
+    return LocalSubprocessRunner()
 
 
 @pytest.fixture(autouse=True)

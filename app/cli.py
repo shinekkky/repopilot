@@ -19,6 +19,8 @@ from app.core.exceptions import RepoPilotError
 from app.patch.service import PatchService
 from app.repository.scanner import ScanOptions
 from app.services.repository_service import RepositoryService
+from app.testing.models import TestFramework
+from app.testing.service import TestingService
 from app.tools.factory import build_agent_tool_registry
 from app.workspace.service import WorkspaceService
 
@@ -53,6 +55,12 @@ patch_cli = typer.Typer(
     no_args_is_help=True,
 )
 
+testing_cli = typer.Typer(
+    name="testing",
+    help="Discover and run workspace tests in a secure sandbox",
+    no_args_is_help=True,
+)
+
 
 @contextmanager
 def _database() -> Iterator[tuple[DatabaseManager, Settings]]:
@@ -76,6 +84,20 @@ def _cli_errors() -> Iterator[None]:
     except RepoPilotError as exc:
         _print_json({"error": exc.to_dict()})
         raise typer.Exit(code=1) from exc
+
+
+def _infer_mode(framework: str, target: str | None) -> str:
+    """Infer a test execution mode from a user-supplied target."""
+
+    if target is None:
+        return "all"
+    if "::" in target:
+        return "node"
+    if target.endswith(".py"):
+        return "file"
+    if framework == "unittest" and "." in target and not target.endswith("/"):
+        return "module"
+    return "directory"
 
 
 @cli.command()
@@ -364,10 +386,90 @@ def rollback_patch(
         _print_json(record.model_dump(mode="json"))
 
 
+@testing_cli.command("discover")
+def discover_tests(
+    workspace_id: Annotated[str, typer.Option(help="Workspace ID")],
+) -> None:
+    """Discover pytest/unittest tests in a workspace without executing code."""
+
+    with _cli_errors(), _database() as (database, settings):
+        with database.session_scope() as session:
+            service = TestingService(session, database, settings)
+            report = service.discover(workspace_id)
+        _print_json(report.model_dump(mode="json"))
+
+
+@testing_cli.command("run")
+def run_tests(
+    workspace_id: Annotated[str, typer.Option(help="Workspace ID")],
+    framework: Annotated[str, typer.Option(help="pytest or unittest")] = "pytest",
+    target: Annotated[
+        str | None, typer.Option(help="Test file, directory, node ID, or module")
+    ] = None,
+    patch_id: Annotated[str | None, typer.Option(help="Patch ID to associate")] = None,
+) -> None:
+    """Run tests in a secure sandbox and persist the result."""
+
+    if framework not in {"pytest", "unittest"}:
+        raise typer.BadParameter("framework must be pytest or unittest")
+    mode = _infer_mode(framework, target)
+    with _cli_errors(), _database() as (database, settings):
+        with database.session_scope() as session:
+            service = TestingService(session, database, settings)
+            record = service.run(
+                workspace_id,
+                TestFramework(framework),
+                mode=mode,
+                target=target,
+                patch_id=patch_id,
+            )
+        _print_json(record.model_dump(mode="json"))
+
+
+@testing_cli.command("status")
+def test_run_status(
+    run_id: Annotated[str, typer.Option(help="Test run ID")],
+) -> None:
+    """Show metadata for a persisted test run."""
+
+    with _cli_errors(), _database() as (database, settings):
+        with database.session_scope() as session:
+            service = TestingService(session, database, settings)
+            record = service.get(run_id)
+        _print_json(record.model_dump(mode="json"))
+
+
+@testing_cli.command("logs")
+def test_run_logs(
+    run_id: Annotated[str, typer.Option(help="Test run ID")],
+) -> None:
+    """Show the captured stdout/stderr for a test run."""
+
+    with _cli_errors(), _database() as (database, settings):
+        with database.session_scope() as session:
+            service = TestingService(session, database, settings)
+            logs = service.get_logs(run_id)
+        _print_json(logs.model_dump(mode="json"))
+
+
+@testing_cli.command("analyze")
+def analyze_test_run(
+    run_id: Annotated[str, typer.Option(help="Test run ID")],
+) -> None:
+    """Analyze a test run's failures and correlate them with patch files."""
+
+    with _cli_errors(), _database() as (database, settings):
+        with database.session_scope() as session:
+            service = TestingService(session, database, settings)
+            report = service.analyze(run_id)
+        _print_json(report.model_dump(mode="json"))
+
+
 cli.add_typer(repo_cli, name="repo")
 cli.add_typer(agent_cli, name="agent")
 cli.add_typer(workspace_cli, name="workspace")
 cli.add_typer(patch_cli, name="patch")
+cli.add_typer(testing_cli, name="testing")
 
 
 def main() -> None:

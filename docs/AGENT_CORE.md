@@ -68,6 +68,10 @@ RBAC, or a sandbox. It never inspects arguments and never executes tools.
   records a `PENDING_APPROVAL` patch. Neither mutates the original repository.
 - Every other `WRITE` tool (`approve_patch`, `reject_patch`, `apply_patch`,
   `rollback_patch`) and every `EXECUTE` tool is denied.
+- `discover_tests`, `get_test_run`, `list_test_runs`, and
+  `analyze_test_failure` are READ tools the agent may call. `run_tests` is
+  `EXECUTE` and denied by default: test execution is user-only and additionally
+  gated by a separate sandbox policy (enabled flag + container runtime).
 
 This is what makes the agent a *proposal* agent: it can inspect and propose, but
 it cannot approve, apply, or roll back.

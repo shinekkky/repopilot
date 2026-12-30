@@ -14,6 +14,7 @@ from app.core.config import Settings
 from app.core.database import DatabaseManager
 from app.patch.service import PatchService
 from app.services.repository_service import RepositoryService
+from app.testing.service import TestingService
 from app.workspace.service import WorkspaceService
 
 
@@ -49,3 +50,13 @@ def build_patch_service(
     """Construct the patch service for one execution scope."""
 
     return PatchService(session, database, settings)
+
+
+def build_testing_service(
+    session: Session,
+    database: DatabaseManager,
+    settings: Settings,
+) -> TestingService:
+    """Construct the test discovery/execution service for one execution scope."""
+
+    return TestingService(session, database, settings)
