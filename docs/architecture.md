@@ -1,11 +1,10 @@
 # RepoPilot Architecture
 
-> **Scope: P0, P1, P2, and P3 are complete.** This includes repository
-> intelligence, the five built-in repository tools, the agent loop, the
-> approval-gated workspace/patch workflow, and secure (container-only) test
-> discovery, execution, failure analysis, and a bounded recovery loop. The agent
-> proposes changes; only the user approves and applies them, and tests run only
-> inside a container runtime. P4–P9 remain planned.
+> This document covers repository intelligence, the five built-in repository
+> tools, the agent loop, the approval-gated workspace/patch workflow, and secure
+> (container-only) test discovery, execution, failure analysis, and a bounded
+> recovery loop. The agent proposes changes; only the user approves and applies
+> them, and tests run inside a container runtime.
 
 ## 1. Architectural goals
 

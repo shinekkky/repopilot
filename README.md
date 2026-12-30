@@ -2,12 +2,11 @@
 
 **Autonomous Software Engineering Agent & Evaluation Platform**
 
-> **Project status: P0, P1, P2, and P3 are complete.** RepoPilot provides
-> persistent Repository Intelligence, an agent loop, an approval-gated
-> workspace/patch workflow, and secure (container-only) test discovery,
-> execution, failure analysis, and a bounded recovery loop. The agent proposes
-> changes; only the user approves and applies them, and tests run only inside a
-> container runtime — never on the host. P4–P9 remain planned.
+> RepoPilot provides persistent Repository Intelligence, a deterministic agent
+> loop, an approval-gated workspace/patch workflow, and secure (container-only)
+> test discovery, execution, failure analysis, and a bounded recovery loop. The
+> agent proposes changes; only the user approves and applies them, and tests run
+> inside a container runtime — never on the host.
 
 ## Why RepoPilot
 
@@ -24,27 +23,24 @@ The project follows two non-negotiable constraints:
    propose actions; filesystem boundaries, indexing, search ranking, patch
    application, test outcomes, and state transitions remain deterministic.
 
-## Implemented capability
+## Capabilities
 
-| Stage | Capability | Status |
-| --- | --- | --- |
-| P0 | Typed config, logging, error contract, SQLite lifecycle, health API, CLI, tests | Complete |
-| P1 | Safe repository scanner and file classifier | Complete |
-| P1 | Python AST parser: modules, classes, methods, functions, parameters, returns, decorators, imports | Complete |
-| P1 | Incremental SQLite symbol/file/import index with deletion cleanup | Complete |
-| P1 | Static import dependency graph, cycles, degrees, bounded traversal, external classification | Complete |
-| P1 | FTS5 + LIKE fallback keyword retrieval with explainable ranking | Complete |
-| P1 | Semantic retrieval interface with explicit unavailable degradation | Complete |
-| P1 | Deterministic, token-budgeted Repository Context Builder | Complete |
-| P1 | Repository APIs and CLI commands | Complete |
-| P2 | Tool contracts, registry, default-deny policy, synchronous executor, and cooperative deadline | **Complete** |
-| P2 | Built-in repository tools: `repository_summary`, `search_symbols`, `search_code`, `get_dependencies`, `build_context` | **Complete** |
-| P3 | Agent planner, state machine, agent loop, in-process task service, API/CLI | **Complete** |
-| P3 | Isolated workspaces, patch engine, unified diff, approval workflow, apply + rollback | **Complete** |
-| P3 | Static test discovery, secure container-only execution, result parsing, failure analysis, bounded recovery loop | **Complete** |
-| P4–P9 | Test generation, trace persistence, benchmark evaluator, UI, multi-agent | **Not implemented** |
+- Typed configuration, structured logging, a stable error contract, SQLite lifecycle, health API, and CLI
+- Safe repository scanner and file classifier
+- Python AST parser: modules, classes, methods, functions, parameters, returns, decorators, imports
+- Incremental SQLite symbol/file/import index with deletion cleanup
+- Static import dependency graph with cycles, degrees, bounded traversal, and external classification
+- FTS5 + LIKE fallback keyword retrieval with explainable ranking
+- Semantic retrieval interface with explicit unavailable degradation
+- Deterministic, token-budgeted repository context builder
+- Repository APIs and CLI commands
+- Tool contracts, registry, default-deny policy, synchronous executor, and cooperative deadline
+- Five built-in repository tools: `repository_summary`, `search_symbols`, `search_code`, `get_dependencies`, `build_context`
+- Agent planner, state machine, agent loop, and in-process task service (API/CLI)
+- Isolated workspaces, patch engine, unified diff, approval workflow, apply + rollback
+- Static test discovery, container-only execution, result parsing, failure analysis, and a bounded recovery loop
 
-### P1 in detail
+### Repository intelligence in detail
 
 - **Safe scanning**: path containment, symlink skipping, hidden/sensitive file
   exclusion, max files/depth/size, binary and invalid-UTF-8 handling, SHA-256
@@ -67,7 +63,7 @@ The project follows two non-negotiable constraints:
   context, full function/class snippets, warnings, and a conservative
   character-based token budget. No LLM is called.
 
-### P2 tool execution infrastructure
+### Tool execution infrastructure
 
 - `BaseTool` defines stateless tools, validates arguments with Pydantic, and
   exports function schemas. `ToolRegistry` holds registered tools and is frozen
@@ -287,7 +283,7 @@ curl -X POST http://127.0.0.1:8000/api/v1/patches/<patch_id>/apply
 curl -X POST http://127.0.0.1:8000/api/v1/patches/<patch_id>/rollback
 ```
 
-All errors use the P0 envelope:
+All errors use a unified error envelope:
 
 ```json
 {
@@ -342,7 +338,7 @@ All settings use the `REPOPILOT_` prefix. See [`.env.example`](.env.example).
 | `REPOPILOT_TOOL_MAX_OUTPUT_CHARS` | `200000` | Default compact JSON character limit for a successful tool payload; a tool can override it |
 | `REPOPILOT_LLM_MODEL` | `gpt-4.1-mini` | Future model selection |
 | `REPOPILOT_LLM_API_KEY` | unset | `SecretStr`; never logged |
-| `REPOPILOT_SANDBOX_MODE` | `subprocess` | Docker isolation is not implemented |
+| `REPOPILOT_SANDBOX_MODE` | `subprocess` | Sandbox mode |
 
 ## Project structure
 
@@ -351,7 +347,7 @@ app/
 ├── agent/                           # Planner, runtime loop, state machine, task service
 ├── api/
 │   ├── routes/health.py             # Liveness/readiness
-│   ├── routes/repositories.py       # P1 repository APIs
+│   ├── routes/repositories.py       # Repository APIs
 │   ├── routes/agent.py              # Agent task submission + traces
 │   ├── routes/workspace.py          # Workspace APIs
 │   ├── routes/patch.py              # Patch approve/apply/rollback APIs
@@ -404,17 +400,17 @@ tests/
 ├── integration/                     # APIs, indexing, CLI, tool, workspace, and patch flows
 └── security/                        # Secret and scanner boundaries
 
-scripts/smoke_http.py                # P0 HTTP smoke
-scripts/smoke_repository_api.py      # P1 end-to-end HTTP smoke
-docs/architecture.md                 # Current and planned architecture
+scripts/smoke_http.py                # HTTP smoke
+scripts/smoke_repository_api.py      # Repository API HTTP smoke
+docs/architecture.md                 # Architecture
 docs/AGENT_CORE.md                   # Agent loop, policy, and workspace/patch integration
 docs/WORKSPACE_AND_PATCH.md          # Workspace isolation + patch approval/rollback design
 docs/TEST_EXECUTION.md               # Discovery, sandbox execution, parsing, analysis
 docs/RECOVERY_LOOP.md                # Bounded, approval-gated fix-test loop
-docs/reports/P0.md                   # P0 stage report
-docs/reports/P1.md                   # P1 stage report
-docs/reports/PHASE_2.md              # P2/P3 agent + workspace/patch stage report
-docs/reports/PHASE_3.md              # P3 test execution + recovery stage report
+docs/reports/P0.md                   # Foundation report
+docs/reports/P1.md                   # Repository intelligence report
+docs/reports/PHASE_2.md              # Agent + workspace/patch report
+docs/reports/PHASE_3.md              # Test execution + recovery report
 ```
 
 ## Repository Intelligence flow
@@ -458,10 +454,11 @@ python scripts/smoke_repository_api.py
 python scripts/smoke_http.py
 ```
 
-See the [P0](docs/reports/P0.md) and [P1](docs/reports/P1.md) reports for the
-historical stage results, including the HTTP smoke runs. The current suite also
-covers tool registration, policy, execution, and Session lifecycle. On Windows,
-the scanner's symlink test is skipped if the environment does not allow
+See the [foundation](docs/reports/P0.md) and
+[repository intelligence](docs/reports/P1.md) reports for historical results,
+including the HTTP smoke runs. The current suite also covers tool registration,
+policy, execution, and Session lifecycle. On Windows, the scanner's symlink test
+is skipped if the environment does not allow
 creating a symbolic link.
 
 ## Security posture
@@ -484,9 +481,10 @@ creating a symbolic link.
   (`create_workspace`, `create_patch`), and `apply` also re-checks `APPROVED`.
 - API binds to loopback. Authentication and multi-user authorization are absent;
   the approval workflow gates mutation but does not authenticate callers.
-- The tool capability allowlist does not sandbox registered Python code. No
-  code-execution sandbox, shell command allowlist, or Docker isolation is
-  implemented; no test execution is implemented in this phase.
+- The tool capability allowlist does not sandbox registered Python code. Test
+  execution uses a locked-down container (non-root, read-only root, dropped
+  capabilities, `--network=none`, bounded resources) and never falls back to the
+  host; the tool layer itself is not a general code-execution sandbox.
 - Semantic retrieval is unavailable without a real embedding provider; keyword
   results are never relabeled as semantic.
 - Token counts are conservative character-based estimates, not provider-billed
@@ -501,27 +499,10 @@ creating a symbolic link.
   is required.
 - Symbol IDs include start lines, so they change when source moves.
 - No global repository allowlist or authentication is implemented.
-- No embedding provider, vector index, code-execution sandbox, test execution,
-  trace persistence, benchmark evaluator, or frontend exists yet.
+- No embedding provider, vector index, general-purpose code-execution sandbox,
+  trace persistence, benchmark evaluator, or frontend exists yet. Test execution
+  is containerized (see above); there is no arbitrary code-execution sandbox.
 - Agent tasks and workspaces are local: agent task results are in-memory, and
   workspace snapshots copy files on creation rather than using a copy-on-write
   overlay.
 - Windows symlink creation test is skipped due to environment permissions.
-
-## Roadmap
-
-| Stage | Scope |
-| --- | --- |
-| P0 | Foundation, configuration, logging, errors, health, tests — **complete** |
-| P1 | Repository Intelligence, APIs, CLI, tests — **complete** |
-| P2 | Tool execution infrastructure + five built-in repository tools — **complete** |
-| P3 | Agent planner, state machine, agent loop, workspaces, patch engine, approval + rollback, test discovery/execution, recovery loop — **complete** |
-| P4 | Test generation, pytest/ruff integration, verification — **planned** |
-| P5 | Sandbox, retry controller, failure diagnosis, recovery — **planned** |
-| P6 | Trace persistence, metrics, observability — **planned** |
-| P7 | 30+ benchmark tasks, evaluator, scoring, regression reports — **planned** |
-| P8 | Task APIs, web UI, multi-agent comparison — **planned** |
-| P9 | System/security/load testing, documentation, demo — **planned** |
-
-Each stage must pass its own tests, lint, and integration checks before the next
-stage begins. Planned capabilities are not described as implemented.
