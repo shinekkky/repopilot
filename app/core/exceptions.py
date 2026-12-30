@@ -241,6 +241,90 @@ class SandboxViolationError(RepoPilotError):
     http_status = 403
 
 
+class WorkspaceError(RepoPilotError):
+    """A workspace operation failed."""
+
+    code = "workspace_error"
+    category = ErrorCategory.WORKSPACE
+
+
+class WorkspaceNotFoundError(NotFoundError):
+    """A workspace ID is not present in the store."""
+
+    code = "workspace_not_found"
+    category = ErrorCategory.WORKSPACE
+
+
+class WorkspacePathError(WorkspaceError):
+    """A workspace path is invalid, absolute, or escapes the workspace root."""
+
+    code = "workspace_path_error"
+    http_status = 400
+
+
+class WorkspaceLimitError(WorkspaceError):
+    """A workspace exceeded a file-count, file-size, or total-size limit."""
+
+    code = "workspace_limit_error"
+    http_status = 400
+
+
+class WorkspaceFileNotFoundError(NotFoundError):
+    """A workspace file does not exist."""
+
+    code = "workspace_file_not_found"
+    category = ErrorCategory.WORKSPACE
+
+
+class WorkspaceFileError(WorkspaceError):
+    """A workspace file was rejected as sensitive, binary, or unsupported."""
+
+    code = "workspace_file_error"
+    http_status = 400
+
+
+class PatchError(RepoPilotError):
+    """A patch operation failed."""
+
+    code = "patch_error"
+    category = ErrorCategory.PATCH
+
+
+class PatchNotFoundError(NotFoundError):
+    """A patch ID is not present in the store."""
+
+    code = "patch_not_found"
+    category = ErrorCategory.PATCH
+
+
+class PatchValidationError(PatchError):
+    """A patch is malformed or fails its preconditions."""
+
+    code = "patch_validation_error"
+    http_status = 400
+
+
+class PatchStateError(PatchError):
+    """A patch operation is illegal in the patch's current state."""
+
+    code = "patch_state_error"
+    http_status = 409
+
+
+class PatchApprovalRequiredError(PatchError):
+    """A patch cannot be applied before explicit user approval."""
+
+    code = "patch_approval_required"
+    http_status = 409
+
+
+class PatchApplyError(PatchError):
+    """A patch apply or rollback restore failed at the filesystem level."""
+
+    code = "patch_apply_error"
+    http_status = 500
+
+
 class EvaluationError(RepoPilotError):
     """Benchmark or evaluation execution failed."""
 

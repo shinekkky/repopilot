@@ -2,13 +2,11 @@
 
 **Autonomous Software Engineering Agent & Evaluation Platform**
 
-> **Project status: P0 and P1 are complete. P2 tool execution infrastructure
-> is complete and the `search_code` built-in tool is implemented; the other
-> four repository tools are not implemented yet.**
->
-> RepoPilot provides persistent Repository Intelligence through its repository
-> APIs and CLI, plus a Python tool execution layer whose default registry
-> contains `search_code`. P3–P9 remain planned.
+> **Project status: P0, P1, and P2 are complete.** RepoPilot provides
+> persistent Repository Intelligence, an agent loop with a read + proposal tool
+> registry, and an approval-gated workspace/patch workflow. The agent can
+> retrieve code, snapshot an isolated workspace, and *propose* changes; only the
+> user can approve, apply, and roll back those changes. P4–P9 remain planned.
 
 ## Why RepoPilot
 
@@ -38,9 +36,11 @@ The project follows two non-negotiable constraints:
 | P1 | Semantic retrieval interface with explicit unavailable degradation | Complete |
 | P1 | Deterministic, token-budgeted Repository Context Builder | Complete |
 | P1 | Repository APIs and CLI commands | Complete |
-| P2 | Tool contracts, registry, read-only policy, synchronous executor, and cooperative deadline | **Infrastructure complete** |
-| P2 | Built-in repository tools: `search_code` implemented; `read_file`, `find_symbol`, `get_dependencies`, `build_context` | **Partial** |
-| P3–P9 | Agent planner and loop, model-backed function calling, patch engine, sandbox, trace persistence, benchmark evaluator, UI, multi-agent | **Not implemented** |
+| P2 | Tool contracts, registry, default-deny policy, synchronous executor, and cooperative deadline | **Complete** |
+| P2 | Built-in repository tools: `repository_summary`, `search_symbols`, `search_code`, `get_dependencies`, `build_context` | **Complete** |
+| P3 | Agent planner, state machine, agent loop, in-process task service, API/CLI | **Complete** |
+| P3 | Isolated workspaces, patch engine, unified diff, approval workflow, apply + rollback | **Complete** |
+| P4–P9 | Test generation, sandbox, trace persistence, benchmark evaluator, UI, multi-agent | **Not implemented** |
 
 ### P1 in detail
 
@@ -85,19 +85,11 @@ The project follows two non-negotiable constraints:
   during execution. A synchronous tool that does not check cannot be forcibly
   stopped; a late return becomes `tool_timeout` and its output is discarded.
 
-The default application registry contains the `search_code` built-in tool and
-is frozen at application creation. `search_code` reuses the existing keyword
-retriever through `RepositoryService.search`; it does not implement a second
-search engine. Its inputs are `repository_id` (required), `query` (required,
-1–500 characters), and `limit` (default 10, 1–50). Its output contains the
-repository ID, query, total, `retrieval_mode`, semantic status, and ranked
-results with relative `file_path`, optional `symbol_id`, symbol metadata,
-`start_line`/`end_line`, score, match reason, and snippet. It has no
-`file_path` or `language` filter and no semantic, embedding, or vector search;
-`semantic_status.available` is always `false` today.
-
-Tools are invoked through `ToolExecutor`, not by calling `run()` directly. For
-example, after scanning a repository:
+The default application registry contains the five built-in repository tools and
+is frozen at application creation. Each tool reuses the existing
+`RepositoryService`; none re-implements scanning, indexing, or retrieval. All
+five declare `READ` permission. Tools are invoked through `ToolExecutor`, not by
+calling `run()` directly:
 
 ```python
 from app.api.dependencies import get_tool_executor
@@ -115,12 +107,31 @@ result = executor.execute(
 )
 ```
 
-The other built-ins (`read_file`, `find_symbol`, `get_dependencies`, and
-`build_context`) are not implemented as tools yet. The existing repository APIs
-and CLI remain available independently. Function schema export does not call a
-model; the model-backed function-calling chain, Agent Planner and Agent Loop,
-Patch Engine, Sandbox, trace persistence, and Benchmark Evaluator are not
-implemented.
+### Agent, workspaces, and patches
+
+The agent loop (`app/agent/`) runs a planner against the tool registry inside
+bounded limits (max steps, max tool calls, task timeout, context chars). A
+deterministic `MockPlanner` is the offline default; `LLMPlanner` calls the
+configured OpenAI-compatible provider and fails honestly when no key is set.
+
+The workspace and patch layers turn the read-only agent into a proposal-driven
+coding agent **without giving it write access**:
+
+- `create_workspace` snapshots an indexed repository into an isolated directory
+  under `REPOPILOT_WORKSPACE_ROOT`. The original repository is never modified.
+- `create_patch` records a `PENDING_APPROVAL` patch with a standard unified diff
+  and per-file SHA-256 before/after hashes.
+- `preview_patch`, `validate_patch`, and `get_patch_status` are read-only.
+- `approve_patch`, `reject_patch`, `apply_patch`, and `rollback_patch` are
+  user-only: the default-deny policy refuses them for the agent, and `apply`
+  additionally refuses any patch that is not `APPROVED`.
+
+The agent registry contains all 17 tools (5 repository + 4 workspace + 8 patch),
+but `ToolPolicy` grants only `READ` tools plus the two non-destructive proposal
+writes (`create_workspace`, `create_patch`). Approval, application, and rollback
+are only reachable through the user-facing API and CLI, never through the agent
+loop. See [docs/WORKSPACE_AND_PATCH.md](docs/WORKSPACE_AND_PATCH.md) and
+[docs/AGENT_CORE.md](docs/AGENT_CORE.md).
 
 ## Quick start
 
@@ -209,6 +220,45 @@ curl -X POST http://127.0.0.1:8000/api/v1/repositories/<id>/context \
   -d '{"task":"fix order amount boundary bug","token_budget":4000,"limit":10}'
 ```
 
+### Workspaces and patches
+
+```text
+POST /api/v1/workspaces                                    create a workspace snapshot
+GET  /api/v1/workspaces/{workspace_id}                     workspace metadata
+GET  /api/v1/workspaces/{workspace_id}/files               list current files + hashes
+GET  /api/v1/workspaces/{workspace_id}/files/content?path= read one file
+
+POST /api/v1/patches                                       create a pending-approval patch
+GET  /api/v1/patches/{patch_id}                            patch status
+GET  /api/v1/patches/{patch_id}/preview                    unified diff
+POST /api/v1/patches/{patch_id}/validate                   re-validate hashes/paths
+POST /api/v1/patches/{patch_id}/approve                    approve (user-only)
+POST /api/v1/patches/{patch_id}/reject                     reject (user-only)
+POST /api/v1/patches/{patch_id}/apply                      apply an approved patch
+POST /api/v1/patches/{patch_id}/rollback                   roll back an applied patch
+```
+
+Example: create a workspace, propose a change, approve, and apply.
+
+```bash
+# snapshot
+curl -X POST http://127.0.0.1:8000/api/v1/workspaces \
+  -H "Content-Type: application/json" -d '{"repository_id":"<id>"}'
+
+# propose (PENDING_APPROVAL; nothing is written yet)
+curl -X POST http://127.0.0.1:8000/api/v1/patches \
+  -H "Content-Type: application/json" -d '{
+    "workspace_id":"<workspace_id>",
+    "description":"clamp totals",
+    "changes":[{"operation":"modify","path":"orders.py","content":"x = 42\n"}]
+  }'
+
+# approve then apply
+curl -X POST http://127.0.0.1:8000/api/v1/patches/<patch_id>/approve
+curl -X POST http://127.0.0.1:8000/api/v1/patches/<patch_id>/apply
+curl -X POST http://127.0.0.1:8000/api/v1/patches/<patch_id>/rollback
+```
+
 All errors use the P0 envelope:
 
 ```json
@@ -235,6 +285,16 @@ All settings use the `REPOPILOT_` prefix. See [`.env.example`](.env.example).
 | `REPOPILOT_API_PORT` | `8000` | Validated port range |
 | `REPOPILOT_DATABASE_URL` | `sqlite:///.../data/repopilot.db` | SQLite only |
 | `REPOPILOT_WORKSPACE_ROOT` | `./data/workspaces` | Relative paths resolve from project root |
+| `REPOPILOT_WORKSPACE_MAX_FILES` | `5000` | Workspace snapshot file cap |
+| `REPOPILOT_WORKSPACE_MAX_FILE_BYTES` | `1000000` | Workspace per-file size cap |
+| `REPOPILOT_WORKSPACE_MAX_TOTAL_BYTES` | `200000000` | Workspace total size cap |
+| `REPOPILOT_PATCH_MAX_FILES` | `100` | Changes per patch cap |
+| `REPOPILOT_PATCH_MAX_FILE_BYTES` | `1000000` | Patch per-file content cap |
+| `REPOPILOT_PATCH_MAX_TOTAL_BYTES` | `10000000` | Patch total content cap |
+| `REPOPILOT_AGENT_MAX_STEPS` | `30` | Agent iteration cap |
+| `REPOPILOT_AGENT_MAX_TOOL_CALLS` | `20` | Agent tool-call cap |
+| `REPOPILOT_AGENT_MAX_CONTEXT_CHARS` | `200000` | Agent context char cap |
+| `REPOPILOT_AGENT_TASK_TIMEOUT_SECONDS` | `900` | Agent task timeout |
 | `REPOPILOT_REPOSITORY_MAX_FILES` | `5000` | Scan file cap |
 | `REPOPILOT_REPOSITORY_MAX_FILE_BYTES` | `1000000` | Per-file size cap |
 | `REPOPILOT_REPOSITORY_MAX_SCAN_DEPTH` | `40` | Directory depth cap |
@@ -252,11 +312,18 @@ All settings use the `REPOPILOT_` prefix. See [`.env.example`](.env.example).
 
 ```text
 app/
+├── agent/                           # Planner, runtime loop, state machine, task service
 ├── api/
 │   ├── routes/health.py             # Liveness/readiness
 │   ├── routes/repositories.py       # P1 repository APIs
+│   ├── routes/agent.py              # Agent task submission + traces
+│   ├── routes/workspace.py          # Workspace APIs
+│   ├── routes/patch.py              # Patch approve/apply/rollback APIs
 │   ├── schemas/common.py            # Health/error contracts
 │   ├── schemas/repository.py        # Repository API schemas
+│   ├── schemas/agent.py             # Agent API schemas
+│   ├── schemas/workspace.py         # Workspace API schemas
+│   ├── schemas/patch.py             # Patch API schemas
 │   ├── dependencies.py              # App-scoped dependencies
 │   ├── error_handlers.py            # Unified error envelope
 │   └── middleware.py                # Request ID + access logs
@@ -266,6 +333,7 @@ app/
 │   ├── database.py                  # SQLAlchemy lifecycle
 │   ├── exceptions.py                # Stable error hierarchy
 │   └── logging.py                   # Structured logs + redaction
+├── patch/                           # Unified diff, approval, apply, rollback
 ├── repository/
 │   ├── scanner.py                   # Safe filesystem scanning
 │   ├── filters.py                   # Exclusion/containment policy
@@ -283,23 +351,29 @@ app/
 │   ├── base.py                      # BaseTool, validation, and function schemas
 │   ├── result.py                    # ToolResult and JSON normalization
 │   ├── registry.py                  # Application-scoped tool registry
-│   ├── policy.py                    # Read-only capability allowlist
+│   ├── policy.py                    # Default-deny capability allowlist
 │   ├── executor.py                  # ToolExecutor, ToolDeadline, and output limits
-│   └── repository/
-│       └── search_code.py           # Built-in keyword search tool
-├── cli.py                           # Typer CLI
+│   ├── factory.py                   # Full agent tool registry builder
+│   ├── repository/                  # Five built-in repository tools
+│   ├── workspace/                   # Four workspace tools
+│   └── patch/                       # Eight patch tools
+├── workspace/                       # Isolated workspace snapshot + path safety
+├── cli.py                           # Typer CLI (repo/agent/workspace/patch)
 └── main.py                          # FastAPI app factory and frozen registry
 
 tests/
-├── unit/                            # Core, repository, and tool infrastructure tests
-├── integration/                     # APIs, indexing, CLI, and tool execution
+├── unit/                            # Core, repository, tool, path, diff, and model tests
+├── integration/                     # APIs, indexing, CLI, tool, workspace, and patch flows
 └── security/                        # Secret and scanner boundaries
 
 scripts/smoke_http.py                # P0 HTTP smoke
 scripts/smoke_repository_api.py      # P1 end-to-end HTTP smoke
 docs/architecture.md                 # Current and planned architecture
+docs/AGENT_CORE.md                   # Agent loop, policy, and workspace/patch integration
+docs/WORKSPACE_AND_PATCH.md          # Workspace isolation + patch approval/rollback design
 docs/reports/P0.md                   # P0 stage report
 docs/reports/P1.md                   # P1 stage report
+docs/reports/PHASE_2.md              # P2/P3 agent + workspace/patch stage report
 ```
 
 ## Repository Intelligence flow
@@ -352,21 +426,32 @@ creating a symbolic link.
 ## Security posture
 
 - No repository code is executed by scanner, parser, indexer, graph, retrieval,
-  context builder, or API.
-- API never returns the repository absolute root path or raw file content.
+  context builder, workspace snapshot, patch engine, or API.
+- API never returns the repository or workspace absolute root path. Raw file
+  content is only returned for explicitly requested workspace text files.
 - Sensitive filenames (`.env*`, private keys, certificates, credential/secret
-  markers) are excluded before reading.
+  markers) are excluded before reading or copying.
 - Path containment is checked with resolved paths, not string prefixes.
-- Symlinks are skipped by default.
-- API binds to loopback. Authentication and multi-user authorization are absent.
+  `..` traversal, absolute paths, Windows drive letters, and symlink escapes are
+  all rejected in workspace and patch operations.
+- Symlinks are skipped by default during scanning and never followed inside a
+  workspace.
+- The original repository is never written: patches apply inside the isolated
+  workspace copy only, and rollback restores from a pre-apply backup.
+- The agent cannot approve, apply, or roll back a patch. The default-deny tool
+  policy refuses every WRITE tool except the two non-destructive proposals
+  (`create_workspace`, `create_patch`), and `apply` also re-checks `APPROVED`.
+- API binds to loopback. Authentication and multi-user authorization are absent;
+  the approval workflow gates mutation but does not authenticate callers.
 - The tool capability allowlist does not sandbox registered Python code. No
-  code-execution sandbox, shell command allowlist, or Docker isolation is implemented.
+  code-execution sandbox, shell command allowlist, or Docker isolation is
+  implemented; no test execution is implemented in this phase.
 - Semantic retrieval is unavailable without a real embedding provider; keyword
   results are never relabeled as semantic.
 - Token counts are conservative character-based estimates, not provider-billed
   tokens.
 
-### Known P1 limitations
+### Known limitations
 
 - Dependency analysis is static import analysis, not a function-call graph.
 - Only Python has AST/symbol support; other supported languages get file-level
@@ -375,9 +460,12 @@ creating a symbolic link.
   is required.
 - Symbol IDs include start lines, so they change when source moves.
 - No global repository allowlist or authentication is implemented.
-- No embedding provider, vector index, LLM call, agent loop, patch engine,
-  sandbox, evaluation, or frontend exists yet.
-- Windows symlink creation test is skipped due environment permissions.
+- No embedding provider, vector index, code-execution sandbox, test execution,
+  trace persistence, benchmark evaluator, or frontend exists yet.
+- Agent tasks and workspaces are local: agent task results are in-memory, and
+  workspace snapshots copy files on creation rather than using a copy-on-write
+  overlay.
+- Windows symlink creation test is skipped due to environment permissions.
 
 ## Roadmap
 
@@ -385,14 +473,14 @@ creating a symbolic link.
 | --- | --- |
 | P0 | Foundation, configuration, logging, errors, health, tests — **complete** |
 | P1 | Repository Intelligence, APIs, CLI, tests — **complete** |
-| P2 | Tool execution infrastructure and `search_code` — **complete**; the remaining four built-in repository tools — **planned** (Batch 2.4) |
-| P3 | Agent Planner, state machine, Agent Loop, model-backed function calling, context management — **planned** |
-| P4 | Patch engine, test generation, pytest/ruff integration, verification |
-| P5 | Sandbox, retry controller, failure diagnosis, recovery |
-| P6 | Trace persistence, metrics, observability |
-| P7 | 30+ benchmark tasks, evaluator, scoring, regression reports |
-| P8 | Task APIs, web UI, multi-agent comparison |
-| P9 | System/security/load testing, documentation, demo |
+| P2 | Tool execution infrastructure + five built-in repository tools — **complete** |
+| P3 | Agent planner, state machine, agent loop, workspaces, patch engine, approval + rollback — **complete** |
+| P4 | Test generation, pytest/ruff integration, verification — **planned** |
+| P5 | Sandbox, retry controller, failure diagnosis, recovery — **planned** |
+| P6 | Trace persistence, metrics, observability — **planned** |
+| P7 | 30+ benchmark tasks, evaluator, scoring, regression reports — **planned** |
+| P8 | Task APIs, web UI, multi-agent comparison — **planned** |
+| P9 | System/security/load testing, documentation, demo — **planned** |
 
 Each stage must pass its own tests, lint, and integration checks before the next
 stage begins. Planned capabilities are not described as implemented.

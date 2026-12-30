@@ -16,9 +16,11 @@ from app.api.schemas.repository import SymbolResponse
 from app.core.config import Settings, get_settings
 from app.core.database import DatabaseManager
 from app.core.exceptions import RepoPilotError
+from app.patch.service import PatchService
 from app.repository.scanner import ScanOptions
 from app.services.repository_service import RepositoryService
-from app.tools.repository import build_repository_tool_registry
+from app.tools.factory import build_agent_tool_registry
+from app.workspace.service import WorkspaceService
 
 cli = typer.Typer(
     name="repopilot",
@@ -36,6 +38,18 @@ repo_cli = typer.Typer(
 agent_cli = typer.Typer(
     name="agent",
     help="Run repository analysis agent tasks",
+    no_args_is_help=True,
+)
+
+workspace_cli = typer.Typer(
+    name="workspace",
+    help="Create and inspect isolated workspaces",
+    no_args_is_help=True,
+)
+
+patch_cli = typer.Typer(
+    name="patch",
+    help="Preview, validate, approve, apply, and roll back patches",
     no_args_is_help=True,
 )
 
@@ -219,7 +233,7 @@ def run_agent_task(
     """Run a repository analysis task through the agent loop."""
 
     with _cli_errors(), _database() as (database, settings):
-        registry = build_repository_tool_registry()
+        registry = build_agent_tool_registry()
         registry.freeze()
         service = AgentService(registry, database, settings)
         result = service.submit(task, repository_id=repository_id)
@@ -240,8 +254,120 @@ def run_agent_task(
         )
 
 
+@workspace_cli.command("create")
+def create_workspace(
+    repository_id: Annotated[str, typer.Option(help="Indexed repository ID")],
+) -> None:
+    """Snapshot a repository into a new isolated workspace."""
+
+    with _cli_errors(), _database() as (database, settings):
+        with database.session_scope() as session:
+            service = WorkspaceService(session, database, settings)
+            record = service.create(repository_id)
+        _print_json(record.model_dump(mode="json"))
+
+
+@workspace_cli.command("inspect")
+def inspect_workspace(
+    workspace_id: Annotated[str, typer.Option(help="Workspace ID")],
+) -> None:
+    """Show workspace metadata."""
+
+    with _cli_errors(), _database() as (database, settings):
+        with database.session_scope() as session:
+            service = WorkspaceService(session, database, settings)
+            record = service.get(workspace_id)
+        _print_json(record.model_dump(mode="json"))
+
+
+@workspace_cli.command("files")
+def list_workspace_files(
+    workspace_id: Annotated[str, typer.Option(help="Workspace ID")],
+) -> None:
+    """List current workspace files with content hashes."""
+
+    with _cli_errors(), _database() as (database, settings):
+        with database.session_scope() as session:
+            service = WorkspaceService(session, database, settings)
+            files = service.list_files(workspace_id)
+        _print_json(
+            {
+                "workspace_id": workspace_id,
+                "total": len(files),
+                "files": [file.model_dump(mode="json") for file in files],
+            }
+        )
+
+
+@patch_cli.command("preview")
+def preview_patch(
+    patch_id: Annotated[str, typer.Option(help="Patch ID")],
+) -> None:
+    """Show a patch's unified diff without applying it."""
+
+    with _cli_errors(), _database() as (database, settings):
+        with database.session_scope() as session:
+            service = PatchService(session, database, settings)
+            preview = service.preview(patch_id)
+        _print_json(preview.model_dump(mode="json"))
+
+
+@patch_cli.command("validate")
+def validate_patch(
+    patch_id: Annotated[str, typer.Option(help="Patch ID")],
+) -> None:
+    """Validate a patch against the current workspace state."""
+
+    with _cli_errors(), _database() as (database, settings):
+        with database.session_scope() as session:
+            service = PatchService(session, database, settings)
+            report = service.validate(patch_id)
+        _print_json(report.model_dump(mode="json"))
+
+
+@patch_cli.command("approve")
+def approve_patch(
+    patch_id: Annotated[str, typer.Option(help="Patch ID")],
+) -> None:
+    """Approve a pending patch."""
+
+    with _cli_errors(), _database() as (database, settings):
+        with database.session_scope() as session:
+            service = PatchService(session, database, settings)
+            record = service.approve(patch_id)
+        _print_json(record.model_dump(mode="json"))
+
+
+@patch_cli.command("apply")
+def apply_patch(
+    patch_id: Annotated[str, typer.Option(help="Patch ID")],
+) -> None:
+    """Apply an approved patch to its workspace."""
+
+    with _cli_errors(), _database() as (database, settings):
+        with database.session_scope() as session:
+            service = PatchService(session, database, settings)
+            record = service.apply(patch_id)
+        _print_json(record.model_dump(mode="json"))
+
+
+@patch_cli.command("rollback")
+def rollback_patch(
+    patch_id: Annotated[str, typer.Option(help="Patch ID")],
+) -> None:
+    """Roll back an applied patch."""
+
+    with _cli_errors(), _database() as (database, settings):
+        with database.session_scope() as session:
+            service = PatchService(session, database, settings)
+            record = service.rollback(patch_id)
+        _print_json(record.model_dump(mode="json"))
+
+
 cli.add_typer(repo_cli, name="repo")
 cli.add_typer(agent_cli, name="agent")
+cli.add_typer(workspace_cli, name="workspace")
+cli.add_typer(patch_cli, name="patch")
 
 
 def main() -> None:

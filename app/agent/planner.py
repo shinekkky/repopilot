@@ -356,10 +356,10 @@ class LLMPlanner:
         system = AgentMessage(
             role="system",
             content=(
-                "You are RepoPilot, a repository analysis agent. Use the provided "
-                "read-only tools to gather evidence, then give a final answer that "
-                "cites file paths and line numbers. Never request write or execute "
-                "tools."
+                "You are RepoPilot, a repository analysis agent. Use the read tools "
+                "to gather evidence, and use create_workspace and create_patch to "
+                "propose changes in an isolated workspace. Never request approval, "
+                "application, rollback, or execute tools."
             ),
         )
         user = AgentMessage(role="user", content=task)

@@ -12,7 +12,9 @@ from sqlalchemy.orm import Session
 
 from app.core.config import Settings
 from app.core.database import DatabaseManager
+from app.patch.service import PatchService
 from app.services.repository_service import RepositoryService
+from app.workspace.service import WorkspaceService
 
 
 def build_repository_service(
@@ -27,3 +29,23 @@ def build_repository_service(
     """
 
     return RepositoryService(session, database, settings)
+
+
+def build_workspace_service(
+    session: Session,
+    database: DatabaseManager,
+    settings: Settings,
+) -> WorkspaceService:
+    """Construct the workspace service for one execution scope."""
+
+    return WorkspaceService(session, database, settings)
+
+
+def build_patch_service(
+    session: Session,
+    database: DatabaseManager,
+    settings: Settings,
+) -> PatchService:
+    """Construct the patch service for one execution scope."""
+
+    return PatchService(session, database, settings)

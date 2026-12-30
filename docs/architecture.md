@@ -1,9 +1,10 @@
 # RepoPilot Architecture
 
-> **Scope: P0 and P1 are complete.** P2 tool execution infrastructure and the
-> `search_code` built-in tool are complete; `read_file`, `find_symbol`,
-> `get_dependencies`, and `build_context` are not implemented yet. P3–P9
-> remain planned.
+> **Scope: P0, P1, P2, and P3 are complete.** This includes repository
+> intelligence, the five built-in repository tools, the agent loop, and the
+> approval-gated workspace/patch workflow. The agent proposes changes in an
+> isolated workspace; only the user approves, applies, and rolls them back.
+> P4–P9 remain planned.
 
 ## 1. Architectural goals
 
@@ -101,14 +102,18 @@ sequenceDiagram
 The tool layer is a Python interface, not a new HTTP endpoint. FastAPI's
 `get_tool_executor` dependency builds an executor when resolved; it shares the
 application's frozen `ToolRegistry` but holds neither a Session nor per-call
-execution state. The default registry contains `search_code`.
+execution state. The default registry contains the five built-in repository
+tools; the agent's full registry additionally contains workspace and patch tools.
 
 1. `ToolExecutor` looks up the tool, validates arguments via `BaseTool`, and
-   authorizes the tool via `ToolPolicy`. The policy checks the tool name and
-   `READ` permission. It is a capability allowlist for registered code, not
-   user authentication, RBAC, or an execution sandbox.
+   authorizes the tool via `ToolPolicy`. The policy is default-deny: it grants
+   allowlisted `READ` tools plus two non-destructive proposal writes
+   (`create_workspace`, `create_patch`), and denies every other `WRITE`/`EXECUTE`
+   tool. It is a capability allowlist for registered code, not user
+   authentication, RBAC, or an execution sandbox.
 2. The executor checks a monotonic `ToolDeadline` before opening an independent
-   `session_scope()`. Inside that scope, it builds `RepositoryService` via the
+   `session_scope()`. Inside that scope, it builds the service kind the tool
+   declares (`RepositoryService`, `WorkspaceService`, or `PatchService`) via the
    shared factory and binds the deadline while invoking `run(args, service)`.
 3. The executor checks the deadline again immediately after `run()` returns,
    before the scope commits. A tool can also check cooperatively during `run()`
@@ -122,28 +127,40 @@ execution state. The default registry contains `search_code`.
    timeout and character limit. Structured start, completion, and failure logs
    carry available request/task/trace IDs; they are not persisted tool traces.
 
-### P2 built-in search_code
+### P2 built-in repository tools
 
-`SearchCodeTool` is the only implemented built-in. It is a thin adapter over
-`RepositoryService.search`: it declares a Pydantic argument model
-(`repository_id`, `query`, `limit`), calls the existing keyword retriever, and
-projects the resulting `SearchResponse` into an explicit JSON-safe payload.
-The tool does not open a Session, access the database directly, read the file
-system, or implement a second search algorithm.
+Five tools wrap the existing `RepositoryService` and declare `READ` permission:
+`repository_summary`, `search_symbols`, `search_code`, `get_dependencies`, and
+`build_context`. Each is a thin adapter with a Pydantic argument model; none
+opens a Session, touches the database directly, reads the filesystem, or
+re-implements a search/retrieval algorithm.
 
-- Inputs: `repository_id` (required, non-blank), `query` (required, 1–500
-  characters), `limit` (default 10, 1–50). `file_path` and `language` filters
-  are intentionally absent because the service does not support them.
-- Output: repository ID, query, total, `retrieval_mode`, semantic status, and
-  ranked results containing relative `file_path`, optional `symbol_id`,
-  symbol metadata, `start_line`/`end_line`, score, match reason, and snippet.
-- Retrieval is keyword-only. `semantic_status.available` remains `false`; no
-  embedding or vector search exists. The tool does not call an LLM.
+### P3 agent loop
 
-The remaining four built-ins (`read_file`, `find_symbol`, `get_dependencies`,
-and `build_context`) are not implemented. Function schemas can be exported, but
-there is no model-backed function-calling chain, Agent Planner, Agent Loop,
-Patch Engine, Sandbox, trace persistence, or Benchmark Evaluator.
+`AgentRuntime` is the deterministic shell around a `Planner`. It owns the loop,
+the `AgentStateMachine`, and every resource limit (max steps, max tool calls,
+task timeout, context chars); it never trusts the planner to be correct. Tool
+calls go through `ToolExecutor`, which re-validates arguments and re-checks
+policy before anything runs. A failed tool is recorded honestly; it is never
+masked as success. `MockPlanner` is the deterministic offline default and
+`LLMPlanner` is the model-backed path (which fails honestly when no key is set).
+
+### P3 workspaces and patches
+
+Workspaces and patches are described in full in
+[docs/WORKSPACE_AND_PATCH.md](WORKSPACE_AND_PATCH.md). In short:
+
+- `WorkspaceService` snapshots an indexed repository into an isolated directory
+  under `workspace_root`. Every later operation is confined to that directory by
+  `app/workspace/paths.py` (no `..`, absolute paths, drive letters, or symlink
+  escapes), and the original repository is never written.
+- `PatchService` records `PENDING_APPROVAL` patches with a stored unified diff
+  and per-file before/after SHA-256 hashes. It applies only `APPROVED` patches,
+  backs up affected files first for best-effort atomicity, and rolls back by
+  verifying the post-apply hash and restoring the backup.
+- The state machine is `PENDING_APPROVAL → APPROVED → APPLIED → ROLLED_BACK`
+  (with `REJECTED` and `FAILED` terminal branches). The agent cannot approve,
+  apply, or roll back: those are user-only API/CLI operations.
 
 ## 3. Module responsibilities
 
@@ -172,9 +189,18 @@ Patch Engine, Sandbox, trace persistence, or Benchmark Evaluator.
 | `app/tools/base.py` | `BaseTool`, argument validation, and function schema export | P2 |
 | `app/tools/result.py` | `ToolResult`, typed errors, and JSON normalization | P2 |
 | `app/tools/registry.py` | Tool registration, lookup, schema export, and freeze | P2 |
-| `app/tools/policy.py` | Read-only tool capability allowlist | P2 |
+| `app/tools/policy.py` | Default-deny capability allowlist (read + proposal writes) | P2 |
 | `app/tools/executor.py` | `ToolExecutor`, `ToolDeadline`, Session scope, output limits, and structured logs | P2 |
-| `app/tools/repository/search_code.py` | Built-in `search_code` adapter over `RepositoryService.search` | P2 |
+| `app/tools/repository/` | Five built-in repository tools | P2 |
+| `app/tools/workspace/` | Four workspace tools | P3 |
+| `app/tools/patch/` | Eight patch tools | P3 |
+| `app/tools/factory.py` | Full agent tool registry builder | P3 |
+| `app/agent/` | Planner, state machine, runtime loop, in-process task service | P3 |
+| `app/workspace/` | Isolated snapshot, path safety, file listing/reading | P3 |
+| `app/patch/` | Unified diff, approval, apply, rollback, audit | P3 |
+| `app/api/routes/agent.py` | Agent task HTTP surface | P3 |
+| `app/api/routes/workspace.py` | Workspace HTTP surface | P3 |
+| `app/api/routes/patch.py` | Patch HTTP surface | P3 |
 
 ## 4. Persistence model
 
@@ -223,8 +249,34 @@ code, and normalized name terms. It is rebuilt per repository after indexing.
 If FTS5 is unavailable, keyword search degrades to SQL `LIKE`; the scanner
 reports the fallback in warnings.
 
-No task, plan, tool-call, patch, test-run, trace, or benchmark tables exist yet.
-They belong to later stages.
+### `workspaces`
+
+- `id` UUID-like string, repository foreign key, status, file count, total bytes
+- created/updated timestamps. The on-disk directory lives under `workspace_root`.
+
+### `workspace_files`
+
+- workspace foreign key, repository-relative path, snapshot SHA-256 hash, size
+- immutable snapshot metadata; live files live on disk and may change on apply.
+
+### `patches`
+
+- `id` UUID-like string, workspace foreign key, status
+- description, change count, stored unified diff, created/updated timestamps.
+
+### `patch_file_changes`
+
+- patch foreign key, operation (`create`/`modify`/`delete`), relative path
+- before/after SHA-256 hashes, new content for create/modify.
+
+### `patch_audit_records`
+
+- patch foreign key, action, from/to status, detail, timestamp. One row per
+  lifecycle transition (`created`, `approved`, `rejected`, `applied`,
+  `apply_failed`, `rolled_back`).
+
+No test-run, trace-persistence, or benchmark tables exist yet; they belong to
+later stages.
 
 ## 5. Repository scanning
 
@@ -351,8 +403,14 @@ Current controls:
 - recursive secret redaction in logs/errors
 - semantic unavailability cannot be spoofed
 - all repository APIs use the P0 error envelope and request ID
-- tool execution checks a read-only capability allowlist; it does not isolate
+- tool execution checks a default-deny capability allowlist; it does not isolate
   or sandbox registered Python code
+- workspace/patch operations reject `..`, absolute paths, drive letters, and
+  symlink escapes; sensitive and binary files are refused
+- the original repository is never written; patches mutate only the isolated
+  workspace copy
+- the agent cannot approve, apply, or roll back a patch (default-deny + `APPLIED`
+  re-check); those are user-only API/CLI operations
 
 Explicitly absent:
 
@@ -384,8 +442,15 @@ results. Coverage includes:
 P2 infrastructure tests cover tool contracts, registry isolation, policy,
 structured execution results, and Session lifecycle with test tools and
 SQLite. Deadline regression tests cover both cooperative checks and a
-non-cooperative synchronous tool returning after its deadline. See the
-[P1 report](reports/P1.md) for the historical P1 test baseline. The Windows
+non-cooperative synchronous tool returning after its deadline.
+
+P3 tests use real temporary repositories, real workspaces on disk, and real
+SQLite (never mocked filesystems). They cover workspace isolation, original-repo
+immutability, path traversal, symlink escape, sensitive/binary rejection, size
+limits, CREATE/MODIFY/DELETE, multi-file patches, unified diffs, hash conflicts,
+double apply/rollback, partial-apply compensation, rollback conflicts,
+unapproved apply, agent inability to approve, tool-level permission denial, and
+full API/CLI flows. See the [PHASE_2 report](reports/PHASE_2.md). The Windows
 symlink creation test is skipped when the environment does not permit it.
 
 ## 12. Stage gates

@@ -81,6 +81,13 @@ class Settings(BaseSettings):
     tool_timeout_seconds: float = Field(default=60.0, gt=0, le=600)
     tool_max_output_chars: int = Field(default=200_000, ge=1, le=10_000_000)
 
+    workspace_max_files: int = Field(default=5000, ge=1, le=100_000)
+    workspace_max_file_bytes: int = Field(default=1_000_000, ge=1024, le=100_000_000)
+    workspace_max_total_bytes: int = Field(default=200_000_000, ge=1024, le=10_000_000_000)
+    patch_max_files: int = Field(default=100, ge=1, le=10_000)
+    patch_max_file_bytes: int = Field(default=1_000_000, ge=1024, le=100_000_000)
+    patch_max_total_bytes: int = Field(default=10_000_000, ge=1024, le=1_000_000_000)
+
     sandbox_mode: SandboxMode = SandboxMode.SUBPROCESS
     sandbox_network_enabled: bool = False
     sandbox_timeout_seconds: float = Field(default=120.0, gt=0, le=600)
@@ -216,6 +223,12 @@ class Settings(BaseSettings):
             "agent_task_timeout_seconds": self.agent_task_timeout_seconds,
             "tool_timeout_seconds": self.tool_timeout_seconds,
             "tool_max_output_chars": self.tool_max_output_chars,
+            "workspace_max_files": self.workspace_max_files,
+            "workspace_max_file_bytes": self.workspace_max_file_bytes,
+            "workspace_max_total_bytes": self.workspace_max_total_bytes,
+            "patch_max_files": self.patch_max_files,
+            "patch_max_file_bytes": self.patch_max_file_bytes,
+            "patch_max_total_bytes": self.patch_max_total_bytes,
             "sandbox_mode": self.sandbox_mode.value,
             "sandbox_network_enabled": self.sandbox_network_enabled,
             "sandbox_timeout_seconds": self.sandbox_timeout_seconds,

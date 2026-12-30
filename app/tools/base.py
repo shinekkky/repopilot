@@ -110,6 +110,10 @@ class BaseTool(ABC):
     args_model: ClassVar[type[BaseModel]]
 
     permission: ClassVar[ToolPermission] = ToolPermission.READ
+    #: Which service the executor injects into :meth:`run`. Repository tools use
+    #: ``RepositoryService`` (the default); workspace and patch tools declare
+    #: their own service so the executor can construct the correct one.
+    service_kind: ClassVar[str] = "repository"
     timeout_seconds: ClassVar[float | None] = None
     # ``None`` inherits the global ``settings.tool_max_output_chars`` limit; a
     # positive integer overrides it for this tool. Zero/negative are rejected.

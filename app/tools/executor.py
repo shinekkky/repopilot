@@ -33,6 +33,8 @@ from dataclasses import dataclass
 from typing import Any
 from uuid import uuid4
 
+from sqlalchemy.orm import Session
+
 from app.core.config import Settings
 from app.core.database import DatabaseManager
 from app.core.exceptions import (
@@ -45,7 +47,11 @@ from app.core.exceptions import (
     ToolValidationError,
 )
 from app.core.logging import get_logger, redact_sensitive_data
-from app.services.factory import build_repository_service
+from app.services.factory import (
+    build_patch_service,
+    build_repository_service,
+    build_workspace_service,
+)
 from app.tools.base import BaseTool
 from app.tools.policy import ToolPolicy
 from app.tools.registry import ToolRegistry
@@ -306,7 +312,7 @@ class ToolExecutor:
             )
             deadline.check()
             with self._database.session_scope() as session:
-                service = build_repository_service(session, self._database, self._settings)
+                service = self._build_service(tool, session)
                 deadline_token = _CURRENT_DEADLINE.set(deadline)
                 try:
                     output = tool.run(validated_args, service)
@@ -317,6 +323,16 @@ class ToolExecutor:
             return self._failure_result(tool_name, exc, started_at, execution_id)
 
         return self._success_result(tool_name, tool, output, started_at, execution_id)
+
+    def _build_service(self, tool: BaseTool, session: Session) -> object:
+        """Build the service kind a tool declared via ``service_kind``."""
+
+        kind = getattr(tool, "service_kind", "repository")
+        if kind == "workspace":
+            return build_workspace_service(session, self._database, self._settings)
+        if kind == "patch":
+            return build_patch_service(session, self._database, self._settings)
+        return build_repository_service(session, self._database, self._settings)
 
     def _resolve_timeout(self, tool: BaseTool) -> float:
         """Prefer the tool-level timeout, then the global setting."""
