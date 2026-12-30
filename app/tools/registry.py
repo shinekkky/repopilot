@@ -13,6 +13,10 @@ name conflicts.
 
 from __future__ import annotations
 
+from collections.abc import Mapping
+
+from pydantic import BaseModel
+
 from app.core.exceptions import ToolNotFoundError, ToolRegistrationError
 from app.tools.base import BaseTool
 
@@ -73,6 +77,35 @@ class ToolRegistry:
                 details={"tool_name": name},
             )
         return tool
+
+    def unregister(self, name: str) -> BaseTool:
+        """Remove and return the tool registered under ``name``.
+
+        A frozen registry rejects removal, and removing an unregistered name
+        raises :class:`ToolNotFoundError`, matching the lookup contract.
+        """
+
+        if self._frozen:
+            raise ToolRegistrationError(
+                "Tool registry is frozen and cannot be modified",
+                details={"tool_name": name, "operation": "unregister"},
+            )
+        if name not in self._tools:
+            raise ToolNotFoundError(
+                "Tool was not found in the registry",
+                details={"tool_name": name},
+            )
+        return self._tools.pop(name)
+
+    def validate_arguments(self, name: str, arguments: Mapping[str, object]) -> BaseModel:
+        """Validate ``arguments`` against the named tool's Pydantic model.
+
+        This is the registry-level validation entry point: it looks up the tool
+        and delegates to :meth:`BaseTool.validate`, so callers never touch the
+        tool instance's argument model directly.
+        """
+
+        return self.get(name).validate(arguments)
 
     def has_tool(self, name: str) -> bool:
         """Return whether ``name`` is registered (exact match)."""

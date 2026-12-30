@@ -8,8 +8,10 @@ from contextlib import asynccontextmanager
 from fastapi import FastAPI
 
 from app import __version__
+from app.agent.service import AgentService
 from app.api.error_handlers import register_exception_handlers
 from app.api.middleware import RequestContextMiddleware
+from app.api.routes.agent import router as agent_router
 from app.api.routes.health import router as health_router
 from app.api.routes.repositories import router as repository_router
 from app.core.config import Settings, get_settings
@@ -37,6 +39,7 @@ def create_app(
     database = DatabaseManager(resolved_settings)
     tool_registry = registry if registry is not None else build_repository_tool_registry()
     tool_registry.freeze()
+    agent_service = AgentService(tool_registry, database, resolved_settings)
 
     @asynccontextmanager
     async def lifespan(_app: FastAPI) -> AsyncIterator[None]:
@@ -60,10 +63,12 @@ def create_app(
     application.state.settings = resolved_settings
     application.state.db = database
     application.state.tool_registry = tool_registry
+    application.state.agent_service = agent_service
 
     application.add_middleware(RequestContextMiddleware)
     application.include_router(health_router, prefix=resolved_settings.api_prefix)
     application.include_router(repository_router, prefix=resolved_settings.api_prefix)
+    application.include_router(agent_router, prefix=resolved_settings.api_prefix)
     register_exception_handlers(application)
     return application
 

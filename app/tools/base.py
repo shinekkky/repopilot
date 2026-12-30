@@ -28,11 +28,15 @@ _TOOL_NAME_PATTERN = re.compile(r"^[a-z][a-z0-9_]*$")
 class ToolPermission(StrEnum):
     """Capabilities a tool may require.
 
-    Phase 2 exposes read-only tools only. Additional permissions must not be
-    added until the corresponding policy and sandbox exist.
+    ``READ`` tools only read repository state. ``WRITE`` and ``EXECUTE`` are
+    defined so that tool authors can declare them, but the current policy
+    rejects them by default: no write or execution capability is opened in this
+    phase. Adding a permission does not, by itself, grant it.
     """
 
     READ = "read"
+    WRITE = "write"
+    EXECUTE = "execute"
 
 
 def _validate_tool_definition(tool_type: type[object]) -> None:
@@ -70,11 +74,6 @@ def _validate_tool_definition(tool_type: type[object]) -> None:
     if not isinstance(permission, ToolPermission):
         raise ToolRegistrationError(
             "Tool 'permission' must be a ToolPermission value",
-            details={"tool_class": class_name, "name": name},
-        )
-    if permission is not ToolPermission.READ:
-        raise ToolRegistrationError(
-            "Only read-only tools are supported in Phase 2",
             details={"tool_class": class_name, "name": name},
         )
 

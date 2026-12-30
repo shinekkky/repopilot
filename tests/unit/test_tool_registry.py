@@ -409,3 +409,71 @@ def test_registry_errors_do_not_expose_internal_stacks() -> None:
 
     assert "Traceback" not in str(registration_error.value)
     assert "Traceback" not in str(lookup_error.value)
+
+
+# ---------------------------------------------------------------------------
+# 8.7 Unregister
+# ---------------------------------------------------------------------------
+
+
+def test_unregister_removes_the_tool() -> None:
+    registry = ToolRegistry()
+    tool = ProbeTool()
+    registry.register(tool)
+
+    removed = registry.unregister("probe")
+
+    assert removed is tool
+    assert registry.has_tool("probe") is False
+
+
+def test_unregister_unknown_tool_raises_not_found() -> None:
+    registry = ToolRegistry()
+
+    with pytest.raises(ToolNotFoundError) as exc_info:
+        registry.unregister("missing")
+
+    assert exc_info.value.details == {"tool_name": "missing"}
+
+
+def test_unregister_is_rejected_when_frozen() -> None:
+    registry = ToolRegistry()
+    registry.register(ProbeTool())
+    registry.freeze()
+
+    with pytest.raises(ToolRegistrationError, match="frozen"):
+        registry.unregister("probe")
+
+    assert registry.has_tool("probe") is True
+
+
+# ---------------------------------------------------------------------------
+# 8.8 Argument validation
+# ---------------------------------------------------------------------------
+
+
+def test_validate_arguments_delegates_to_the_tool() -> None:
+    registry = ToolRegistry()
+    registry.register(ProbeTool())
+
+    validated = registry.validate_arguments("probe", {"query": "find orders"})
+
+    assert isinstance(validated, ProbeArgs)
+    assert validated.query == "find orders"
+
+
+def test_validate_arguments_rejects_invalid_payload() -> None:
+    from app.core.exceptions import ToolValidationError
+
+    registry = ToolRegistry()
+    registry.register(ProbeTool())
+
+    with pytest.raises(ToolValidationError):
+        registry.validate_arguments("probe", {"query": ""})
+
+
+def test_validate_arguments_unknown_tool_raises_not_found() -> None:
+    registry = ToolRegistry()
+
+    with pytest.raises(ToolNotFoundError):
+        registry.validate_arguments("missing", {"query": "x"})

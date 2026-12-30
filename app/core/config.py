@@ -75,6 +75,8 @@ class Settings(BaseSettings):
     llm_max_retries: int = Field(default=2, ge=0, le=10)
 
     agent_max_steps: int = Field(default=30, ge=1, le=200)
+    agent_max_tool_calls: int = Field(default=20, ge=1, le=200)
+    agent_max_context_chars: int = Field(default=200_000, ge=1, le=10_000_000)
     agent_task_timeout_seconds: int = Field(default=900, ge=10, le=7200)
     tool_timeout_seconds: float = Field(default=60.0, gt=0, le=600)
     tool_max_output_chars: int = Field(default=200_000, ge=1, le=10_000_000)
@@ -209,6 +211,8 @@ class Settings(BaseSettings):
             "llm_timeout_seconds": self.llm_timeout_seconds,
             "llm_max_retries": self.llm_max_retries,
             "agent_max_steps": self.agent_max_steps,
+            "agent_max_tool_calls": self.agent_max_tool_calls,
+            "agent_max_context_chars": self.agent_max_context_chars,
             "agent_task_timeout_seconds": self.agent_task_timeout_seconds,
             "tool_timeout_seconds": self.tool_timeout_seconds,
             "tool_max_output_chars": self.tool_max_output_chars,

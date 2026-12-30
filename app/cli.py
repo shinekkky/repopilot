@@ -11,12 +11,14 @@ import typer
 import uvicorn
 
 from app import __version__
+from app.agent.service import AgentService
 from app.api.schemas.repository import SymbolResponse
 from app.core.config import Settings, get_settings
 from app.core.database import DatabaseManager
 from app.core.exceptions import RepoPilotError
 from app.repository.scanner import ScanOptions
 from app.services.repository_service import RepositoryService
+from app.tools.repository import build_repository_tool_registry
 
 cli = typer.Typer(
     name="repopilot",
@@ -28,6 +30,12 @@ cli = typer.Typer(
 repo_cli = typer.Typer(
     name="repo",
     help="Scan, inspect, search, and build repository context",
+    no_args_is_help=True,
+)
+
+agent_cli = typer.Typer(
+    name="agent",
+    help="Run repository analysis agent tasks",
     no_args_is_help=True,
 )
 
@@ -203,7 +211,37 @@ def repository_summary(
         _print_json(summary)
 
 
+@agent_cli.command("run")
+def run_agent_task(
+    repository_id: Annotated[str, typer.Option(help="Indexed repository ID")],
+    task: Annotated[str, typer.Option(help="Repository analysis task description")],
+) -> None:
+    """Run a repository analysis task through the agent loop."""
+
+    with _cli_errors(), _database() as (database, settings):
+        registry = build_repository_tool_registry()
+        registry.freeze()
+        service = AgentService(registry, database, settings)
+        result = service.submit(task, repository_id=repository_id)
+        _print_json(
+            {
+                "task_id": result.task_id,
+                "status": result.status.value,
+                "final_answer": result.final_answer,
+                "iterations": result.iterations,
+                "tool_calls": result.tool_calls,
+                "duration_ms": result.duration_ms,
+                "tool_call_summary": [
+                    summary.model_dump(mode="json") for summary in result.tool_call_summary
+                ],
+                "termination_reason": result.termination_reason,
+                "error": result.error,
+            }
+        )
+
+
 cli.add_typer(repo_cli, name="repo")
+cli.add_typer(agent_cli, name="agent")
 
 
 def main() -> None:

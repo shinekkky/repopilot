@@ -166,6 +166,7 @@ class SandboxMode(StrEnum):
 class ErrorCategory(StrEnum):
     """Stable error categories for API responses, metrics, and traces."""
 
+    AGENT = "agent"
     AUTHENTICATION = "authentication"
     CONFIGURATION = "configuration"
     CONFLICT = "conflict"

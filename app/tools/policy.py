@@ -12,14 +12,14 @@ from typing import Any
 from app.core.exceptions import ToolPermissionDeniedError
 from app.tools.base import BaseTool, ToolPermission
 
-#: Tool names allowed by the Phase 2 read-only policy. The five names belong to
-#: the planned built-in tools (Batch 2.4); until those exist the registry stays
-#: empty and nothing can pass authorization.
+#: Tool names allowed by the read-only policy. These are the five built-in
+#: repository tools registered by the application. Names not in this set are
+#: denied even when their declared permission is ``READ``.
 READ_ONLY_TOOLS: frozenset[str] = frozenset(
     {
+        "repository_summary",
+        "search_symbols",
         "search_code",
-        "read_file",
-        "find_symbol",
         "get_dependencies",
         "build_context",
     }

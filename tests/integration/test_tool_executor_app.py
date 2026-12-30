@@ -53,7 +53,7 @@ class RepositoryLookupTool(BaseTool):
 class CommitProbeTool(BaseTool):
     """Whitelisted probe writing one row to prove executor-side commit."""
 
-    name = "find_symbol"
+    name = "search_symbols"
     description = "Integration probe that writes a row and commits."
     args_model = RepositoryIdArgs
 
@@ -89,7 +89,7 @@ class RollbackProbeTool(BaseTool):
 class UnexpectedErrorTool(BaseTool):
     """Whitelisted probe raising an unexpected exception with a fake secret."""
 
-    name = "read_file"
+    name = "repository_summary"
     description = "Integration probe raising an unexpected error."
     args_model = RepositoryIdArgs
 
@@ -286,12 +286,12 @@ def test_unexpected_tool_error_does_not_leak_internals(
     executor_app: tuple[FastAPI, ToolExecutor],
 ) -> None:
     _application, executor = executor_app
-    result = executor.execute("read_file", {"repository_id": "x"})
+    result = executor.execute("repository_summary", {"repository_id": "x"})
 
     assert result.success is False
     assert result.error is not None
     assert result.error.code is ToolErrorCode.TOOL_EXECUTION_ERROR
-    assert result.error.message == "Tool 'read_file' failed unexpectedly"
+    assert result.error.message == "Tool 'repository_summary' failed unexpectedly"
 
     serialized = json.dumps(result.model_dump(mode="json"))
     assert "sk-do-not-leak" not in serialized
@@ -308,7 +308,7 @@ def test_successful_probe_commits_its_transaction(
     executor_app: tuple[FastAPI, ToolExecutor],
 ) -> None:
     application, executor = executor_app
-    result = executor.execute("find_symbol", {"repository_id": "commit-probe-1"})
+    result = executor.execute("search_symbols", {"repository_id": "commit-probe-1"})
 
     assert result.success is True
     assert _repository_exists(application, "commit-probe-1") is True

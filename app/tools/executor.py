@@ -31,6 +31,7 @@ from collections.abc import Callable, Mapping
 from contextvars import ContextVar
 from dataclasses import dataclass
 from typing import Any
+from uuid import uuid4
 
 from app.core.config import Settings
 from app.core.database import DatabaseManager
@@ -289,6 +290,7 @@ class ToolExecutor:
         """
 
         started_at = self._clock()
+        execution_id = uuid4().hex
         self._logger.info(
             "tool.execution.started",
             extra={"data": _started_log_data(tool_name, raw_args)},
@@ -312,9 +314,9 @@ class ToolExecutor:
                 finally:
                     _CURRENT_DEADLINE.reset(deadline_token)
         except Exception as exc:
-            return self._failure_result(tool_name, exc, started_at)
+            return self._failure_result(tool_name, exc, started_at, execution_id)
 
-        return self._success_result(tool_name, tool, output, started_at)
+        return self._success_result(tool_name, tool, output, started_at, execution_id)
 
     def _resolve_timeout(self, tool: BaseTool) -> float:
         """Prefer the tool-level timeout, then the global setting."""
@@ -341,6 +343,7 @@ class ToolExecutor:
         tool: BaseTool,
         output: object,
         started_at: float,
+        execution_id: str,
     ) -> ToolResult:
         """Normalize, size-limit, log, and package a successful execution."""
 
@@ -354,7 +357,7 @@ class ToolExecutor:
                 limit,
             )
         except ToolOutputTooLargeError as exc:
-            return self._failure_result(tool_name, exc, started_at)
+            return self._failure_result(tool_name, exc, started_at, execution_id)
         except ValueError as exc:
             return self._failure_result(
                 tool_name,
@@ -364,6 +367,7 @@ class ToolExecutor:
                     details={"tool_name": tool_name, "reason": str(exc)},
                 ),
                 started_at,
+                execution_id,
             )
 
         result = ToolResult(
@@ -373,6 +377,7 @@ class ToolExecutor:
             execution_time_ms=duration_ms,
             truncated=truncated,
             metadata=truncation_metadata,
+            execution_id=execution_id,
         )
         self._logger.info(
             "tool.execution.completed",
@@ -441,6 +446,7 @@ class ToolExecutor:
         tool_name: str,
         exc: Exception,
         started_at: float,
+        execution_id: str,
     ) -> ToolResult:
         """Convert any execution exception into a failed ``ToolResult``.
 
@@ -465,4 +471,5 @@ class ToolExecutor:
             success=False,
             error=detail,
             execution_time_ms=duration_ms,
+            execution_id=execution_id,
         )

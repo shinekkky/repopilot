@@ -14,6 +14,7 @@ from datetime import date, datetime, time
 from enum import Enum, StrEnum
 from pathlib import PurePath
 from typing import Any
+from uuid import uuid4
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
@@ -143,6 +144,15 @@ class ToolResult(BaseModel):
     execution_time_ms: float = Field(ge=0)
     truncated: bool = False
     metadata: dict[str, Any] = Field(default_factory=dict)
+    execution_id: str = Field(default_factory=lambda: uuid4().hex)
+
+    @field_validator("execution_id")
+    @classmethod
+    def _execution_id_must_not_be_blank(cls, value: str) -> str:
+        normalized = value.strip()
+        if not normalized:
+            raise ValueError("execution_id must not be blank")
+        return normalized
 
     @field_validator("tool_name")
     @classmethod

@@ -195,6 +195,44 @@ class LLMServiceError(RepoPilotError):
     retryable = True
 
 
+class AgentError(RepoPilotError):
+    """An agent runtime, planning, or state invariant failed."""
+
+    code = "agent_error"
+    category = ErrorCategory.AGENT
+
+
+class AgentStateError(AgentError):
+    """An agent attempted an illegal state transition."""
+
+    code = "agent_state_error"
+    http_status = 409
+
+
+class AgentPlanningError(AgentError):
+    """A planner produced an invalid, unparseable, or unsafe action."""
+
+    code = "agent_planning_error"
+    http_status = 502
+    retryable = True
+
+
+class AgentTaskNotFoundError(NotFoundError):
+    """A submitted agent task is not present in the in-process task store."""
+
+    code = "agent_task_not_found"
+    category = ErrorCategory.AGENT
+    http_status = 404
+
+
+class AgentProviderUnavailableError(AgentError):
+    """The model provider required by a planner is unavailable."""
+
+    code = "agent_provider_unavailable"
+    http_status = 503
+    retryable = True
+
+
 class SandboxViolationError(RepoPilotError):
     """An operation was rejected by sandbox policy."""
 

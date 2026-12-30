@@ -126,15 +126,27 @@ def _index(app: FastAPI, root: Path) -> Any:
 # ---------------------------------------------------------------------------
 
 
-def test_default_application_registry_contains_search_code(test_settings: Settings) -> None:
+def test_default_application_registry_contains_builtin_tools(test_settings: Settings) -> None:
     app = create_app(test_settings)
 
     registry = app.state.tool_registry
 
     assert registry.is_frozen is True
-    assert [tool.name for tool in registry.list_tools()] == ["search_code"]
+    assert [tool.name for tool in registry.list_tools()] == [
+        "build_context",
+        "get_dependencies",
+        "repository_summary",
+        "search_code",
+        "search_symbols",
+    ]
     schemas = registry.export_tool_schemas()
-    assert [schema["function"]["name"] for schema in schemas] == ["search_code"]
+    assert [schema["function"]["name"] for schema in schemas] == [
+        "build_context",
+        "get_dependencies",
+        "repository_summary",
+        "search_code",
+        "search_symbols",
+    ]
 
 
 def test_repository_registry_factory_is_explicitly_unfrozen() -> None:

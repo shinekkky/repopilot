@@ -89,7 +89,7 @@ class OffListProbe(BaseTool):
 class DeadlineProbe(BaseTool):
     """Allowlisted probe that cooperatively checks its deadline."""
 
-    name = "find_symbol"
+    name = "search_symbols"
     description = "Unit-test probe that cooperatively checks its deadline."
     args_model = EchoArgs
     timeout_seconds = 0.01
@@ -578,7 +578,7 @@ def test_tool_level_timeout_overrides_the_global_setting() -> None:
 
 def test_tool_can_cooperatively_abort_on_its_deadline() -> None:
     result = _executor(registry=_registry(DeadlineProbe())).execute(
-        "find_symbol",
+        "search_symbols",
         {"query": "x"},
     )
 

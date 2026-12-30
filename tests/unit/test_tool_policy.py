@@ -45,9 +45,17 @@ class OffListTool(BaseTool):
         raise NotImplementedError
 
 
-def test_read_only_allowlist_contains_the_planned_builtin_names() -> None:
+def test_read_only_allowlist_contains_the_builtin_names() -> None:
     assert (
-        frozenset({"search_code", "read_file", "find_symbol", "get_dependencies", "build_context"})
+        frozenset(
+            {
+                "repository_summary",
+                "search_symbols",
+                "search_code",
+                "get_dependencies",
+                "build_context",
+            }
+        )
         == READ_ONLY_TOOLS
     )
 
@@ -154,3 +162,36 @@ def test_context_never_relaxes_the_read_only_rule() -> None:
     # Denied tool stays denied no matter what the context claims.
     with pytest.raises(ToolPermissionDeniedError):
         ToolPolicy().authorize(OffListTool(), TrustedContext())
+
+
+def _permission_probe(permission: ToolPermission) -> BaseTool:
+    """Build an allowlisted-name tool carrying the given permission."""
+
+    return type(
+        "PermissionProbe",
+        (BaseTool,),
+        {
+            "name": "search_code",
+            "description": "Permission probe for policy tests.",
+            "args_model": ProbeArgs,
+            "permission": permission,
+            "run": lambda self, args, service: None,
+        },
+    )()
+
+
+@pytest.mark.parametrize(
+    ("permission", "expected"),
+    [
+        (ToolPermission.WRITE, "write"),
+        (ToolPermission.EXECUTE, "execute"),
+    ],
+)
+def test_write_and_execute_permissions_are_denied(
+    permission: ToolPermission,
+    expected: str,
+) -> None:
+    with pytest.raises(ToolPermissionDeniedError, match="read permission") as exc_info:
+        ToolPolicy().authorize(_permission_probe(permission))
+
+    assert exc_info.value.details["permission"] == expected
