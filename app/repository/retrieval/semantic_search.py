@@ -32,10 +32,10 @@ class EmbeddingProvider(Protocol):
 
 
 class SemanticSearch:
-    """P1 semantic retrieval boundary.
+    """Semantic retrieval boundary.
 
-    Vector storage and provider execution are intentionally not implemented in
-    P1. When no provider is configured, this class reports an explicit
+    Vector storage and provider execution are intentionally not implemented.
+    When no provider is configured, this class reports an explicit
     degradation instead of labeling keyword matches as semantic results.
     """
 
@@ -56,5 +56,5 @@ class SemanticSearch:
             provider=self.provider.provider_name,
             model=self.provider.model_name,
             dimension=self.provider.dimension,
-            reason="Semantic vector indexing is not implemented in P1; keyword retrieval is active",
+            reason="Semantic vector indexing is not implemented; keyword retrieval is active",
         )

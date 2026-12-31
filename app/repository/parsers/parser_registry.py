@@ -32,7 +32,7 @@ class ParserRegistry:
 
 
 def build_default_parser_registry() -> ParserRegistry:
-    """Build the P1 parser registry. Only Python is implemented in this stage."""
+    """Build the parser registry. Only Python is implemented."""
 
     registry = ParserRegistry()
     registry.register(PythonAstParser())

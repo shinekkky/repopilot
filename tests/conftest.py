@@ -145,7 +145,7 @@ def make_repo(tmp_path: Path) -> RepoFactory:
 
 @pytest.fixture
 def index_repo(repository_database: DatabaseManager) -> IndexCallable:
-    """Index a real temporary repository with the P1 indexer."""
+    """Index a real temporary repository with the indexer."""
 
     def _index(root: Path, **kwargs: object) -> IndexingResult:
         return RepositoryIndexer(repository_database).index_repository(str(root), **kwargs)

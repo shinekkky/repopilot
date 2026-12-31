@@ -25,7 +25,7 @@ def _free_port() -> int:
 
 
 def _get(url: str) -> tuple[int, dict[str, str], str]:
-    request = Request(url, headers={"X-Request-ID": "p0-smoke-test"})
+    request = Request(url, headers={"X-Request-ID": "smoke-test"})
     try:
         with urlopen(request, timeout=2.0) as response:
             body = response.read().decode("utf-8")
@@ -55,7 +55,7 @@ def main() -> int:
     port = _free_port()
     base_url = f"http://127.0.0.1:{port}"
 
-    with tempfile.TemporaryDirectory(prefix="repopilot-p0-smoke-") as temp_dir:
+    with tempfile.TemporaryDirectory(prefix="repopilot-smoke-") as temp_dir:
         database_path = Path(temp_dir) / "smoke.db"
         environment = os.environ.copy()
         environment.update(
@@ -106,7 +106,7 @@ def main() -> int:
                 (value for key, value in live_headers.items() if key.lower() == "x-request-id"),
                 None,
             )
-            assert request_id == "p0-smoke-test"
+            assert request_id == "smoke-test"
 
             print(f"liveness: {live_status} status={live['status']}")
             print(f"readiness: {ready_status} checks={ready['checks']}")

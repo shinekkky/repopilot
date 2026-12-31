@@ -1,6 +1,6 @@
 """SQLAlchemy database foundation.
 
-P0 establishes engine/session lifecycle and SQLite safety pragmas only. Domain
+Establishes engine/session lifecycle and SQLite safety pragmas. Domain
 tables are introduced together with the features that own their data.
 """
 

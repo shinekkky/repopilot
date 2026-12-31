@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Start a real HTTP process and exercise the P1 repository-intelligence API."""
+"""Start a real HTTP process and exercise the repository-intelligence API."""
 
 from __future__ import annotations
 
@@ -85,13 +85,13 @@ def _create_fixture_repository(root: Path) -> None:
 
 
 def main() -> int:
-    """Run the P1 HTTP smoke test and return an exit code."""
+    """Run the HTTP smoke test and return an exit code."""
 
     port = _free_port()
     base_url = f"http://127.0.0.1:{port}"
     succeeded = False
 
-    with tempfile.TemporaryDirectory(prefix="repopilot-p1-smoke-") as temp_dir:
+    with tempfile.TemporaryDirectory(prefix="repopilot-smoke-") as temp_dir:
         temp_path = Path(temp_dir)
         repository_root = temp_path / "fixture_repo"
         _create_fixture_repository(repository_root)
@@ -130,7 +130,7 @@ def main() -> int:
                 "POST",
                 f"{base_url}/api/v1/repositories/scan",
                 payload={"path": str(repository_root)},
-                request_id="p1-smoke-request",
+                request_id="smoke-request",
             )
             assert scan_status == 200, scan
             repository_id = scan["repository"]["id"]
@@ -152,7 +152,7 @@ def main() -> int:
             symbols_status, _headers, symbols, _raw = _request(
                 "GET",
                 f"{base_url}/api/v1/repositories/{repository_id}/symbols",
-                request_id="p1-symbols-request",
+                request_id="symbols-request",
             )
             assert symbols_status == 200
             assert symbols["total"] >= 5
@@ -160,7 +160,7 @@ def main() -> int:
             deps_status, _headers, dependencies, _raw = _request(
                 "GET",
                 f"{base_url}/api/v1/repositories/{repository_id}/dependencies",
-                request_id="p1-deps-request",
+                request_id="deps-request",
             )
             assert deps_status == 200
             assert dependencies["nodes"]
