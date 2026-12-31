@@ -1,5 +1,8 @@
 # RepoPilot Batch 2.4.1 — search_code Built-in Tool Report
 
+> ⚠️ 历史快照：本批次只实现了 `search_code`，已过时。当前五个 Repository Tools
+> 均已实现，以 [resume-evidence-matrix.md](resume-evidence-matrix.md) 为准。
+
 ## 1. 实现概述
 
 本批次只实现了一个内置 Repository Tool：`search_code`。

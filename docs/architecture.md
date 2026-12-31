@@ -56,9 +56,9 @@ flowchart LR
 
 - `app.main.create_app(settings, registry=None)` creates an isolated FastAPI
   instance and `DatabaseManager`. When no registry is supplied it builds the
-  repository tool registry (currently `search_code`); it freezes the supplied
-  or built registry and stores it in `app.state.tool_registry`. An injected
-  registry is used as-is and is not merged with built-ins.
+  repository tool registry (five built-in repository tools); it freezes the
+  supplied or built registry and stores it in `app.state.tool_registry`. An
+  injected registry is used as-is and is not merged with built-ins.
 - FastAPI lifespan creates runtime directories and all registered ORM tables,
   and disposes the database engine at shutdown.
 - `RequestContextMiddleware` validates/generates `X-Request-ID`, binds logging
@@ -66,9 +66,9 @@ flowchart LR
 - Expected errors, HTTP errors, validation errors, and unexpected exceptions map
   to one API envelope.
 - Repository routes share `RepositoryService` with CLI commands.
-- P0 health readiness performs a real `SELECT 1`.
+- Health readiness performs a real `SELECT 1`.
 
-### P1 repository API sequence
+### Repository API sequence
 
 ```mermaid
 sequenceDiagram
@@ -97,7 +97,7 @@ sequenceDiagram
     A-->>C: 200
 ```
 
-### P2 tool execution lifecycle
+### Tool execution lifecycle
 
 The tool layer is a Python interface, not a new HTTP endpoint. FastAPI's
 `get_tool_executor` dependency builds an executor when resolved; it shares the
@@ -127,7 +127,7 @@ tools; the agent's full registry additionally contains workspace and patch tools
    timeout and character limit. Structured start, completion, and failure logs
    carry available request/task/trace IDs; they are not persisted tool traces.
 
-### P2 built-in repository tools
+### Built-in repository tools
 
 Five tools wrap the existing `RepositoryService` and declare `READ` permission:
 `repository_summary`, `search_symbols`, `search_code`, `get_dependencies`, and
@@ -135,7 +135,7 @@ Five tools wrap the existing `RepositoryService` and declare `READ` permission:
 opens a Session, touches the database directly, reads the filesystem, or
 re-implements a search/retrieval algorithm.
 
-### P3 agent loop
+### Agent loop
 
 `AgentRuntime` is the deterministic shell around a `Planner`. It owns the loop,
 the `AgentStateMachine`, and every resource limit (max steps, max tool calls,
@@ -145,7 +145,7 @@ policy before anything runs. A failed tool is recorded honestly; it is never
 masked as success. `MockPlanner` is the deterministic offline default and
 `LLMPlanner` is the model-backed path (which fails honestly when no key is set).
 
-### P3 workspaces and patches
+### Workspaces and patches
 
 Workspaces and patches are described in full in
 [docs/WORKSPACE_AND_PATCH.md](WORKSPACE_AND_PATCH.md). In short:
@@ -164,51 +164,52 @@ Workspaces and patches are described in full in
 
 ## 3. Module responsibilities
 
-| Module | Responsibility | Status |
-| --- | --- | --- |
-| `app/core/config.py` | Typed settings, path/URL validation, safe summaries | P0 |
-| `app/core/logging.py` | JSON/text logs, context, recursive redaction | P0 |
-| `app/core/exceptions.py` | Stable codes, categories, HTTP status, retryability | P0 |
-| `app/core/database.py` | Engine/session lifecycle, SQLite pragmas, transactions | P0 |
-| `app/api/middleware.py` | Request ID and access logging | P0 |
-| `app/api/error_handlers.py` | Unified API error envelope | P0 |
-| `app/api/routes/health.py` | Liveness/readiness | P0 |
-| `app/repository/scanner.py` | Safe non-executing repository traversal | P1 |
-| `app/repository/filters.py` | Containment, exclusion, sensitive-file policy | P1 |
-| `app/repository/file_classifier.py` | Category and language detection | P1 |
-| `app/repository/parsers/` | Parser interface, registry, Python AST extraction | P1 |
-| `app/repository/indexer/` | Incremental SQLite indexing, FTS maintenance | P1 |
-| `app/repository/dependency/` | Static import graph + NetworkX queries | P1 |
-| `app/repository/retrieval/` | Keyword search, explainable ranking, semantic boundary | P1 |
-| `app/repository/context/` | Bounded context construction | P1 |
-| `app/services/repository_service.py` | API/CLI use-case orchestration | P1 |
-| `app/api/routes/repositories.py` | Repository HTTP surface | P1 |
-| `app/cli.py` | Config, server, repository commands | P0/P1 |
-| `app/services/factory.py` | Shared scoped service construction for API routes and tools | P2 |
-| `app/api/dependencies.py` | App state access and request-scoped tool executor factory | P0/P2 |
-| `app/tools/base.py` | `BaseTool`, argument validation, and function schema export | P2 |
-| `app/tools/result.py` | `ToolResult`, typed errors, and JSON normalization | P2 |
-| `app/tools/registry.py` | Tool registration, lookup, schema export, and freeze | P2 |
-| `app/tools/policy.py` | Default-deny capability allowlist (read + proposal writes) | P2 |
-| `app/tools/executor.py` | `ToolExecutor`, `ToolDeadline`, Session scope, output limits, and structured logs | P2 |
-| `app/tools/repository/` | Five built-in repository tools | P2 |
-| `app/tools/workspace/` | Four workspace tools | P3 |
-| `app/tools/patch/` | Eight patch tools | P3 |
-| `app/tools/factory.py` | Full agent tool registry builder | P3 |
-| `app/agent/` | Planner, state machine, runtime loop, in-process task service | P3 |
-| `app/workspace/` | Isolated snapshot, path safety, file listing/reading | P3 |
-| `app/patch/` | Unified diff, approval, apply, rollback, audit | P3 |
-| `app/api/routes/agent.py` | Agent task HTTP surface | P3 |
-| `app/api/routes/workspace.py` | Workspace HTTP surface | P3 |
-| `app/api/routes/patch.py` | Patch HTTP surface | P3 |
-| `app/api/routes/testing.py` | Test discovery/execution HTTP surface | P3 |
-| `app/testing/` | Discovery, sandbox executor, parser, analyzer, recovery | P3 |
-| `app/tools/testing/` | Five test-discovery/execution tools | P3 |
+| Module | Responsibility |
+| --- | --- |
+| `app/core/config.py` | Typed settings, path/URL validation, safe summaries |
+| `app/core/logging.py` | JSON/text logs, context, recursive redaction |
+| `app/core/exceptions.py` | Stable codes, categories, HTTP status, retryability |
+| `app/core/database.py` | Engine/session lifecycle, SQLite pragmas, transactions |
+| `app/api/middleware.py` | Request ID and access logging |
+| `app/api/error_handlers.py` | Unified API error envelope |
+| `app/api/routes/health.py` | Liveness/readiness |
+| `app/repository/scanner.py` | Safe non-executing repository traversal |
+| `app/repository/filters.py` | Containment, exclusion, sensitive-file policy |
+| `app/repository/file_classifier.py` | Category and language detection |
+| `app/repository/parsers/` | Parser interface, registry, Python AST extraction |
+| `app/repository/indexer/` | Incremental SQLite indexing, FTS maintenance |
+| `app/repository/dependency/` | Static import graph + NetworkX queries |
+| `app/repository/retrieval/` | Keyword search, explainable ranking, semantic boundary |
+| `app/repository/context/` | Bounded context construction |
+| `app/services/repository_service.py` | API/CLI use-case orchestration |
+| `app/api/routes/repositories.py` | Repository HTTP surface |
+| `app/cli.py` | Config, server, repository/agent/workspace/patch/testing commands |
+| `app/services/factory.py` | Shared scoped service construction for API routes and tools |
+| `app/api/dependencies.py` | App state access and request-scoped tool executor factory |
+| `app/tools/base.py` | `BaseTool`, argument validation, and function schema export |
+| `app/tools/result.py` | `ToolResult`, typed errors, and JSON normalization |
+| `app/tools/registry.py` | Tool registration, lookup, schema export, and freeze |
+| `app/tools/policy.py` | Default-deny capability allowlist (read + proposal writes) |
+| `app/tools/executor.py` | `ToolExecutor`, `ToolDeadline`, Session scope, output limits, and structured logs |
+| `app/tools/repository/` | Five built-in repository tools |
+| `app/tools/workspace/` | Four workspace tools |
+| `app/tools/patch/` | Eight patch tools |
+| `app/tools/factory.py` | Full agent tool registry builder |
+| `app/agent/` | Planner, state machine, runtime loop, in-process task service |
+| `app/workspace/` | Isolated snapshot, path safety, file listing/reading |
+| `app/patch/` | Unified diff, approval, apply, rollback, audit |
+| `app/api/routes/agent.py` | Agent task HTTP surface |
+| `app/api/routes/workspace.py` | Workspace HTTP surface |
+| `app/api/routes/patch.py` | Patch HTTP surface |
+| `app/api/routes/testing.py` | Test discovery/execution HTTP surface |
+| `app/testing/` | Discovery, sandbox executor, parser, analyzer, recovery |
+| `app/tools/testing/` | Five test-discovery/execution tools |
 
 ## 4. Persistence model
 
-P1 uses SQLite and SQLAlchemy 2.x. P0's `DatabaseManager` is reused unchanged
-except for table registration through imports.
+The persistence layer uses SQLite and SQLAlchemy 2.x. The `DatabaseManager` is
+shared across the application and extended only through table registration via
+imports.
 
 ### `repositories`
 
@@ -294,7 +295,7 @@ reports the fallback in warnings.
 - workspace foreign key, task, status, round, max rounds, current patch/run IDs,
   final report, timestamps.
 
-No trace-persistence or benchmark tables exist yet; they belong to later stages.
+No trace-persistence or benchmark tables exist yet.
 
 ## 5. Repository scanning
 
@@ -374,8 +375,8 @@ resolved and must not be described as known runtime edges.
 
 ### Semantic layer
 
-P1 defines an `EmbeddingProvider` protocol but does not implement vector storage
-or provider calls. Search responses always report:
+The retrieval layer defines an `EmbeddingProvider` protocol but does not
+implement vector storage or provider calls. Search responses always report:
 
 ```json
 {
@@ -420,9 +421,12 @@ Current controls:
 - no absolute root paths or file content in metadata APIs
 - recursive secret redaction in logs/errors
 - semantic unavailability cannot be spoofed
-- all repository APIs use the P0 error envelope and request ID
+- all repository APIs use a unified error envelope and request ID
 - tool execution checks a default-deny capability allowlist; it does not isolate
   or sandbox registered Python code
+- test execution is sandboxed inside a container (`--network=none`, non-root,
+  read-only root, dropped capabilities, bounded memory/CPU/pids) and never falls
+  back to host execution
 - workspace/patch operations reject `..`, absolute paths, drive letters, and
   symlink escapes; sensitive and binary files are refused
 - the original repository is never written; patches mutate only the isolated
@@ -434,19 +438,17 @@ Explicitly absent:
 
 - user authentication, RBAC, and multi-tenant authorization
 - global repository path allowlist
-- code execution sandbox
+- general-purpose code execution sandbox (only test execution is sandboxed)
 - command allowlist
 - network egress policy
-- Docker isolation
-- resource-limited execution
 - rate limiting
 
-The API must remain loopback-only until authentication and sandboxing exist.
+The API must remain loopback-only until authentication and authorization exist.
 
 ## 11. Testing strategy
 
-P1 tests use real temporary repositories and real SQLite, not mocked scan/index
-results. Coverage includes:
+Tests use real temporary repositories, real workspaces on disk, and real SQLite
+(never mocked filesystems or scan/index results). Coverage includes:
 
 - path traversal, sensitive files, symlinks, invalid encoding, binary, size/depth
 - AST functions/classes/methods/nesting/async/imports/syntax errors
@@ -456,42 +458,22 @@ results. Coverage includes:
 - context summary, source line accuracy, budget trimming, warnings
 - API error envelopes, request IDs, no absolute path leakage
 - real CLI execution
+- tool contracts, registry isolation, policy, structured execution results, and
+  Session lifecycle; deadline regression covers both cooperative checks and a
+  non-cooperative synchronous tool returning after its deadline
+- workspace isolation, original-repo immutability, symlink escape,
+  sensitive/binary rejection, size limits, CREATE/MODIFY/DELETE, multi-file
+  patches, unified diffs, hash conflicts, double apply/rollback, partial-apply
+  compensation, rollback conflicts, unapproved apply, tool-level permission
+  denial
+- test discovery, sandbox command construction, output parsing and failure
+  analysis against real pytest/unittest output, and the bounded recovery loop
+- full API/CLI flows
 
-P2 infrastructure tests cover tool contracts, registry isolation, policy,
-structured execution results, and Session lifecycle with test tools and
-SQLite. Deadline regression tests cover both cooperative checks and a
-non-cooperative synchronous tool returning after its deadline.
+The Windows symlink creation test is skipped when the environment does not
+permit it.
 
-P3 tests use real temporary repositories, real workspaces on disk, and real
-SQLite (never mocked filesystems). They cover workspace isolation, original-repo
-immutability, path traversal, symlink escape, sensitive/binary rejection, size
-limits, CREATE/MODIFY/DELETE, multi-file patches, unified diffs, hash conflicts,
-double apply/rollback, partial-apply compensation, rollback conflicts,
-unapproved apply, agent inability to approve, tool-level permission denial, and
-full API/CLI flows. See the [PHASE_2 report](reports/PHASE_2.md). The Windows
-symlink creation test is skipped when the environment does not permit it.
-
-## 12. Stage gates
-
-P1 is accepted only when:
-
-- scanner, parser, index, graph, retrieval, context, API, and CLI run for real;
-- P0's 69 tests still pass;
-- at least 50 meaningful P1 tests pass;
-- branch coverage stays at or above 90%;
-- Ruff and dependency checks pass;
-- real HTTP and CLI smoke tests pass;
-- documentation records limitations honestly.
-
-P0 and P1 are complete. P2 has delivered the tool execution infrastructure and
-the `search_code` built-in; the remaining four repository tools are planned for
-later batches. P2 changes must preserve P0/P1 public behavior, with
-compatibility tests for any intentional changes.
-P3 onward remains planned: agent planning, agent loop, and model-backed function
-calling (P3); patch and test engineering (P4); sandbox (P5); trace persistence
-(P6); benchmark evaluation (P7); APIs and UI (P8); system testing (P9).
-
-## 13. Key decisions
+## 12. Key decisions
 
 | Decision | Rationale |
 | --- | --- |
@@ -503,4 +485,4 @@ calling (P3); patch and test engineering (P4); sandbox (P5); trace persistence
 | Shared service for API/CLI | Consistent behavior, less duplication |
 | Content stored in SQLite | Enables snippets/retrieval; excluded from API metadata |
 | Symlink skip | Simple containment-first policy on Windows |
-| No auth in P1 | Local developer tool; documented as loopback-only |
+| No authentication | Local developer tool; documented as loopback-only |

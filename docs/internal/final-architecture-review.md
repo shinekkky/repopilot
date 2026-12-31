@@ -1,7 +1,10 @@
 # RepoPilot Final Architecture Review (RP-01)
 
+> ⚠️ 历史快照：本文件基线为 `9f2eb91`（search_code 批次），已过时。
+> 当前状态以 [resume-evidence-matrix.md](resume-evidence-matrix.md)（基线 `6e6b1b6`）为准。
+>
 > 只读架构核验。基线：`feature/phase-2-tool-execution` @ `9f2eb91`。
-> 本文件只记录当前源码事实，不修改代码、不提交、不推送。
+> 本文件只记录当时源码事实，不修改代码、不提交、不推送。
 
 ## 1. 结论摘要
 
